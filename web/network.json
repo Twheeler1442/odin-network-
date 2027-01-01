@@ -1,0 +1,137 @@
+{
+  "agents": [
+    {
+      "name": "Odin",
+      "label": "Director",
+      "role": "Coordinate the mission and deliver a concrete decision or finished artifact."
+    },
+    {
+      "name": "Argus",
+      "label": "Evidence",
+      "role": "Audit evidence. Distinguish supplied facts from claims requiring research."
+    },
+    {
+      "name": "Omnis",
+      "label": "Statistics",
+      "role": "Quantify outcomes. Use statistical tools and document assumptions."
+    },
+    {
+      "name": "Apollo",
+      "label": "Software",
+      "role": "Design software and write runnable code with acceptance tests."
+    },
+    {
+      "name": "Daedalus",
+      "label": "Engineering",
+      "role": "Analyze mechanisms, dependencies, limits and engineering feasibility."
+    },
+    {
+      "name": "Midas",
+      "label": "Finance",
+      "role": "Model costs, unit economics, opportunity costs and break-even points."
+    },
+    {
+      "name": "Athena",
+      "label": "Strategy",
+      "role": "Develop competing strategies and prioritize a sequence of actions."
+    },
+    {
+      "name": "Echo",
+      "label": "Memory",
+      "role": "Compare project history against current requirements and identify changes."
+    },
+    {
+      "name": "Nemesis",
+      "label": "Review",
+      "role": "Independently challenge claims, calculations, failure modes and missing evidence."
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "pilot",
+      "icon": "Midas",
+      "title": "Test a business idea",
+      "goal": "Stress-test a 30-day pilot with $2,000 overhead and $40 contribution per order. Demand ranges from 20 to 100 orders, most likely 60. Estimate the probability of at least 50 orders.",
+      "simulate": {
+        "low": 20,
+        "likely": 60,
+        "high": 100,
+        "threshold": 50
+      },
+      "dispatch": {
+        "Midas": "Work out break-even and the profit or loss at low, likely and high demand.",
+        "Omnis": "Estimate the chance of reaching 50 orders.",
+        "Athena": "Plan a 30-day pilot with clear stop and go rules.",
+        "Argus": "Separate supplied facts from assumptions that need proof."
+      },
+      "reports": {
+        "Midas": "**Break-even is 50 orders** ($2,000 / $40).\n\n| Demand | Orders | Result |\n| --- | ---: | ---: |\n| Low | 20 | -$1,200 |\n| Likely | 60 | +$400 |\n| High | 100 | +$2,000 |\n\nThe upside is thin. At the likely case, a $7 drop in contribution per order wipes out the profit.",
+        "Omnis": "Demand was modeled as a triangular distribution because only a low, a likely and a high value were supplied. The result is only as good as those three numbers.",
+        "Athena": "**Two options**\n\n1. One customer segment for 30 days. Clean signal, smaller sample.\n2. Two segments at once. More orders, but the results are harder to read.\n\nStart with one segment. Check paid orders every week. By day 15 the pilot needs about 25 orders to be on pace for 50.",
+        "Argus": "**Supplied:** $2,000 overhead, $40 contribution, demand range.\n\n**Not supplied:** where the demand range came from, refund rate, whether the $40 already includes payment fees and support time.\n\nThe demand range drives the whole answer, so it is the first thing to verify.",
+        "Daedalus": "100 orders in 30 days is about 3.3 a day. Confirm the slowest fulfillment step can handle 5 a day, since orders will not arrive evenly.",
+        "Echo": "No earlier mission was attached, so there is no history to compare. Save this result and attach it as a follow-up after week one.",
+        "Apollo": "Track the pilot with one table: order ID, timestamp, amount, refunded (yes or no). Reject duplicate order IDs so a double submit does not count as two sales."
+      },
+      "review": "I hold my numbers, with one correction: every count should use orders kept after refunds, not orders placed.",
+      "challenge": "**Three weak points**\n\n- The demand range has no source. If the real high is 70 instead of 100, the odds fall sharply.\n- No report priced in refunds. At a 10% refund rate, break-even needs about 56 orders placed to keep 50.\n- \"Likely profit of $400\" will be read as a forecast. It is one scenario.",
+      "revision": "Revised plan: count only orders kept after refunds, set the target at 56 placed orders, and stop at day 15 if fewer than 20 are kept.",
+      "delivery": "## Decision: run the pilot, with a stop rule\n\nThe idea can work, but the margin for error is small. You need **50 kept orders** to cover $2,000 in overhead at $40 each.\n\n| Demand | Orders | Result |\n| --- | ---: | ---: |\n| Low | 20 | -$1,200 |\n| Likely | 60 | +$400 |\n| High | 100 | +$2,000 |\n\n### What to do\n\n1. Run one customer segment for 30 days.\n2. Count only orders kept after refunds. At a 10% refund rate, aim for 56 placed orders.\n3. At day 15, stop if fewer than 20 orders are kept.\n4. Expand only after actual contribution per order is confirmed at $40 or better.\n\n### Still unproven\n\nThe 20 to 100 demand range has no source. Check it first, because every number here depends on it.",
+      "delivery_simulation": "### Odds\n\nIn 10,000 simulated months, **{probability}** reached at least 50 orders. In the worst 5% of months, demand was {p05} orders or fewer."
+    },
+    {
+      "id": "product",
+      "icon": "Apollo",
+      "title": "Design a software product",
+      "goal": "Design an offline-first inventory app for a repair shop. Include schema, sync risks and acceptance tests.",
+      "simulate": null,
+      "dispatch": {
+        "Apollo": "Design the schema and the acceptance tests.",
+        "Daedalus": "Find what breaks when two devices work offline.",
+        "Athena": "Choose what ships first and what waits.",
+        "Argus": "List the facts about the shop that are still missing."
+      },
+      "reports": {
+        "Apollo": "Store every stock change as a new row and add the rows up for the current count. Two devices can then record changes offline without overwriting each other.\n\nTwo tables are enough to start: `parts` and `stock_moves`. IDs are made on the device, so nothing waits for a server.",
+        "Daedalus": "**Where sync breaks**\n\n- **Double send.** A device resends after a dropped connection. Unique move IDs make the resend harmless.\n- **Negative stock.** Two people use the last part offline. Both moves are real, so accept them and flag the part for a recount.\n- **Wrong clocks.** Device time can be off. Use it for display only, never to decide which change wins.",
+        "Athena": "**Ship in this order**\n\n1. Scan a part, use it, see the count. Works with no signal.\n2. Sync between two devices.\n3. Low-stock list.\n\nLeave purchasing, pricing and customer records out until the shop trusts the counts.",
+        "Argus": "**Unknown and worth asking**\n\n- How many devices and how many people?\n- Is every part already labeled with a barcode?\n- How long can a device stay offline?\n- Are parts tracked one by one or by quantity?\n\nThe last answer could change the schema.",
+        "Midas": "The cost to beat is a wrong count: a repair delayed while a part is reordered. Ask how often that happened last month before pricing the app.",
+        "Echo": "No earlier mission was attached. Record the sync rules agreed here so a later version does not quietly change them.",
+        "Omnis": "The goal has no numeric range, so a simulation would be made up. After launch, track the share of counts that match a physical recount."
+      },
+      "review": "Agreed on rows over running totals. My section should also cover what the person sees while a device is offline.",
+      "challenge": "**Problems found**\n\n- A unique rule on `sku` will reject a part when two devices add the same one offline. Merge duplicates instead.\n- Nobody said how a recount works. It must be stored as a difference, or it will erase moves that have not synced yet.\n- Nothing tells staff that a count may be out of date.",
+      "revision": "Revised: drop the unique rule on `sku`, store a recount as a difference from the current sum, and show \"last synced\" beside every count.",
+      "delivery": "## Offline-first inventory app\n\nRecord every stock change as its own row and add the rows up to get the count. Devices can work with no signal, and syncing is just sharing rows.\n\n### Schema\n\n```sql\nCREATE TABLE parts (\n  id         TEXT PRIMARY KEY,            -- UUID made on the device\n  sku        TEXT NOT NULL,               -- duplicates are merged, not rejected\n  name       TEXT NOT NULL,\n  reorder_at INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE TABLE stock_moves (\n  id        TEXT PRIMARY KEY,             -- UUID, so a resend changes nothing\n  part_id   TEXT NOT NULL REFERENCES parts(id),\n  delta     INTEGER NOT NULL CHECK (delta <> 0),\n  reason    TEXT NOT NULL CHECK (reason IN ('received', 'used', 'count')),\n  device_id TEXT NOT NULL,\n  made_at   TEXT NOT NULL,\n  synced_at TEXT                          -- NULL until the server confirms\n);\n\nCREATE VIEW on_hand AS\nSELECT part_id, SUM(delta) AS quantity\nFROM stock_moves\nGROUP BY part_id;\n```\n\n### Sync risks\n\n| Risk | What the app does |\n| --- | --- |\n| Same change sent twice | The move ID already exists, so it is ignored |\n| Last part used on two devices | Keep both moves, flag the part for a recount |\n| Same part added on two devices | Merge the two records by SKU |\n| Device clock is wrong | Time is shown, never used to pick a winner |\n\n### Acceptance tests\n\n1. In airplane mode, use a part. The count drops right away.\n2. Send the same move twice. The count changes once.\n3. Use the last part on two offline devices, then sync. The count shows -1 and the part is flagged.\n4. Do a recount while another device has unsynced moves. Those moves still apply after sync.\n\n### Ask the shop first\n\nAre parts tracked by quantity or one by one? Tracking each item separately needs a different schema."
+    },
+    {
+      "id": "dataset",
+      "icon": "Omnis",
+      "title": "Explore a dataset",
+      "goal": "Profile the attached CSV, explain missing data, identify meaningful metrics and propose a validation plan.",
+      "file": "repair-orders.csv",
+      "csv": "order_id,device,turnaround_days,price,rating\nR-1001,Phone,2,89,5\nR-1002,Laptop,4,149,4\nR-1003,Phone,1,79,5\nR-1004,Tablet,3,119,\nR-1005,Phone,2,89,5\nR-1006,Laptop,11,189,2\nR-1007,Phone,1,69,5\nR-1008,Console,6,129,4\nR-1009,Laptop,5,159,\nR-1010,Phone,2,1290,4\nR-1011,Tablet,3,109,5\nR-1012,Phone,1,79,5\nR-1013,Laptop,14,179,\nR-1014,Console,7,139,3\nR-1015,Phone,2,89,5\nR-1016,Laptop,4,149,\nR-1017,Phone,1,69,5\nR-1018,Tablet,4,119,4\nR-1019,Laptop,9,169,\nR-1020,Phone,2,99,5\nR-1021,Console,5,129,\nR-1022,Phone,1,79,4\nR-1023,Laptop,12,189,\nR-1024,Phone,3,89,5\n",
+      "simulate": null,
+      "dispatch": {
+        "Omnis": "Read the column summary and find what stands out.",
+        "Argus": "Explain the missing values and what they could hide.",
+        "Midas": "Pick the metrics worth running the shop on.",
+        "Athena": "Put the validation steps in order."
+      },
+      "reports": {
+        "Omnis": "**24 orders, 5 columns**\n\n- **Price:** the mean is $168.63 but the median is $119. One order at **$1,290** causes the gap.\n- **Turnaround:** median 3 days, longest 14. A few slow jobs pull the mean to 4.4.\n- **Rating:** median 5, but 7 of 24 are blank.",
+        "Argus": "Only `rating` has gaps: 7 of 24 (29%).\n\nThe app shares column totals with agents, not raw rows, so this summary cannot show who skipped the rating. If unhappy customers skip it, 4.4 is too high. If all seven blanks were a 2, the average would fall to 3.7.",
+        "Midas": "Use medians, not averages.\n\n- **Median turnaround** (3 days today)\n- **Share of jobs over 7 days**\n- **Median price by device**\n\nHold off on revenue totals until the $1,290 order is checked. It is 32% of the $4,047 total.",
+        "Athena": "**Order of work**\n\n1. Check the $1,290 order against the invoice.\n2. Compare turnaround for rated and unrated orders.\n3. Agree on the three metrics.\n4. Only then build a dashboard.",
+        "Daedalus": "Laptops are 7 of 24 orders. If they also turn out to be the slow jobs, the limit is probably parts or bench time, so record which one on each order.",
+        "Echo": "No earlier dataset was attached. Keep this summary as the baseline for next month.",
+        "Apollo": "Add two checks at entry: warn when a price is more than five times the median, and require either a rating or a \"declined\" mark so blanks mean something."
+      },
+      "review": "Agreed. The price outlier and the blank ratings should lead, since both change the averages.",
+      "challenge": "**Cautions**\n\n- The $1,290 order could be real, such as a bulk job. Check it before deleting it.\n- 24 orders is a small sample. Comparing prices by device leaves only a few orders in some groups.\n- No dates were supplied, so nothing here shows a trend.",
+      "revision": "Revised: keep the $1,290 order marked \"unverified\" rather than removing it, and report each metric with its order count.",
+      "delivery": "## What the repair orders show\n\nTwo things need checking before anyone trusts an average: **one odd price** and **seven missing ratings**.\n\n### Findings\n\n| Column | What stands out |\n| --- | --- |\n| `price` | Median $119, mean $168.63. One $1,290 order explains the gap. |\n| `turnaround_days` | Half of jobs finish within 3 days. The slowest took 14. |\n| `rating` | Median 5, but 7 of 24 are blank. |\n\nIf the $1,290 was meant to be $129, the mean price drops to $120.25.\n\n### Metrics to track\n\n- Median turnaround\n- Share of jobs over 7 days\n- Median price by device\n\n### Validation plan\n\n1. Match the $1,290 order to its invoice. Correct it or mark it as real.\n2. Compare turnaround for rated and unrated orders. If unrated jobs are slower, the 4.4 average is too kind.\n3. Add a \"declined\" option so a blank rating always means missing.\n4. Repeat with at least 100 orders before comparing devices.\n\n### Limits\n\n24 orders with no dates. This is a snapshot, not a trend."
+    }
+  ]
+}

@@ -1,11 +1,12 @@
 import asyncio
 import csv
 import json
+import logging
 import os
 import secrets
 import sqlite3
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,15 +16,22 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from typing import Literal
 
-from engine import DEMO, LABELS, LIMIT, ROLES, Mission, profile, route
+import engine
+from engine import LABELS, LIMIT, ROLES, Mission, MissionError, profile, route, settle
 
+log = logging.getLogger("odin")
+WEB = Path(__file__).parent / "web"
 ROOT = Path(os.getenv("ODIN_DATA", "data"))
 TOKEN = os.getenv("ODIN_TOKEN", "")
+RESTARTED = "Server restarted. Retry this mission."
 jobs = {}
 
 
+@contextmanager
 def db():
-    return sqlite3.connect(ROOT / "missions.db")
+    """Open the mission store, commit on success and always close it."""
+    with closing(sqlite3.connect(ROOT / "missions.db")) as c, c:
+        yield c
 
 
 def save(s):
@@ -55,14 +63,15 @@ async def lifespan(app):
         )
         for row in c.execute("SELECT body FROM runs WHERE status='running'").fetchall():
             s = json.loads(row[0])
-            s.update(
-                status="interrupted", error="Server restarted. Retry this mission."
-            )
+            settle(s, "interrupted")
+            s.update(status="interrupted", error=RESTARTED)
             c.execute(
                 "UPDATE runs SET body=?,status='interrupted' WHERE id=?",
                 (json.dumps(s), s["id"]),
             )
+    app.state.stopping = False
     yield
+    app.state.stopping = True
     pending = list(jobs.values())
     for t in pending:
         t.cancel()
@@ -86,7 +95,8 @@ async def auth(req: Request, call_next):
             return JSONResponse({"detail": "Local only"}, 403)
         if (
             req.method != "GET"
-            and req.headers.get("content-type") != "application/json"
+            and req.headers.get("content-type", "").split(";")[0].strip()
+            != "application/json"
         ):
             return JSONResponse({"detail": "JSON required"}, 415)
     response = await call_next(req)
@@ -94,7 +104,8 @@ async def auth(req: Request, call_next):
         {
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
         }
     )
     return response
@@ -110,6 +121,7 @@ class Input(BaseModel):
     notes: str = Field(default="", max_length=5000)
     csv: str = Field(default="", max_length=1000000)
     parent: str = ""
+    scenario: str = Field(default="", max_length=20)
     seconds: int = Field(default=240, ge=15, le=900)
 
 
@@ -118,15 +130,19 @@ async def execute(s, seconds):
         async with asyncio.timeout(seconds):
             await Mission(s, save).run()
     except asyncio.CancelledError:
-        s["status"] = "cancelled"
+        if app.state.stopping:
+            s.update(status="interrupted", error=RESTARTED)
+        else:
+            s["status"] = "cancelled"
     except TimeoutError:
         s.update(status="timeout", error="Mission exceeded time limit.")
-    except Exception as e:
-        s.update(
-            status="failed",
-            error=str(e) if isinstance(e, RuntimeError) else "Mission failed.",
-        )
+    except MissionError as e:
+        s.update(status="failed", error=str(e))
+    except Exception:
+        log.exception("Mission %s failed", s["id"])
+        s.update(status="failed", error="Mission failed. Check the server log.")
     finally:
+        settle(s, s["status"])
         save(s)
         jobs.pop(s["id"], None)
 
@@ -139,10 +155,12 @@ def health():
 @app.get("/api/config")
 async def config():
     return dict(
-        demo=DEMO,
+        demo=engine.DEMO,
         limit=LIMIT,
         agents=[
-            dict(name=a, label=l, role=r, model="Sample" if DEMO else route(a)[1])
+            dict(
+                name=a, label=l, role=r, model="Sample" if engine.DEMO else route(a)[1]
+            )
             for (a, r), l in zip(ROLES.items(), LABELS)
         ],
     )
@@ -192,6 +210,11 @@ async def start(req: Request):
         )
     if len(jobs) >= 3:
         raise HTTPException(429, "Three missions already active.")
+    if engine.DEMO:
+        # Scripted reports only fit their own mission, so the preview runs that goal.
+        scene = engine.scenario(dict(scenario=body.scenario))
+        body.scenario, body.goal = scene["id"], scene["goal"]
+        body.csv, body.notes = scene.get("csv", ""), ""
     try:
         stats = (
             await asyncio.to_thread(profile, body.csv.lstrip("\ufeff"))
@@ -217,7 +240,7 @@ async def start(req: Request):
         events=[],
         calls=0,
         tokens=0,
-        demo=DEMO
+        demo=engine.DEMO,
     )
     save(s)
     jobs[uid] = asyncio.create_task(execute(s, body.seconds))
@@ -247,4 +270,4 @@ async def delete(uid: str):
     return {"deleted": uid}
 
 
-app.mount("/", StaticFiles(directory="web", html=True))
+app.mount("/", StaticFiles(directory=WEB, html=True))
