@@ -214,6 +214,24 @@ export const describe = (s) =>
   `and ${number(s.p95)}. ${percent(s.probability_at_least_threshold)} reached ` +
   `at least ${number(s.threshold)}.`;
 
+/**
+ * A calculation one agent can run before it writes its analysis. The model only
+ * suggests inputs. `run` is ordinary code: it throws if they make no sense, and
+ * returns an object that can be saved as JSON. Keep this in step with engine.py.
+ */
+export const TOOLS = {
+  Omnis: {
+    name: "Simulation",
+    request:
+      "For a useful single-variable triangular simulation with supported inputs return " +
+      'only JSON {"low":number,"likely":number,"high":number,"threshold":number}. ' +
+      "Otherwise return null. Never invent inputs.",
+    inputs: ["low", "likely", "high", "threshold"],
+    run: simulate,
+    describe,
+  },
+};
+
 /** End of the balanced {...} that starts at `from`, or -1. */
 function closing(text, from) {
   let depth = 0,
@@ -410,7 +428,7 @@ export class Mission {
       profile: state.profile,
       notes: state.notes,
     });
-    this.sim = null;
+    this.results = {};
     this.reason = "";
   }
   event(agent, stage, text = "", status = "complete", extra = {}) {
@@ -482,27 +500,28 @@ export class Mission {
     );
   }
   async worker(agent, assignment) {
-    if (agent === "Omnis") {
+    const tool = Object.hasOwn(TOOLS, agent) && TOOLS[agent];
+    if (tool) {
       const raw = await this.ask(
         agent,
         "Tool selection",
-        "For a useful single-variable triangular simulation with supported inputs return " +
-          'only JSON {"low":number,"likely":number,"high":number,"threshold":number}. ' +
-          "Otherwise return null. Never invent inputs.",
-        JSON.stringify(this.scene.simulate),
+        tool.request,
+        JSON.stringify(this.scene.tools?.[agent] ?? null),
       );
       const args = parseObject(raw);
       if (args && Object.keys(args).length) {
         try {
-          this.sim = simulate(args.low, args.likely, args.high, args.threshold);
-          const text = describe(this.sim);
-          this.event(agent, "Simulation", text, "complete", { data: this.sim });
-          assignment += "\nComputed simulation: " + text;
+          if (tool.inputs.some((k) => !(k in args))) throw new RangeError();
+          const data = tool.run(...tool.inputs.map((k) => args[k])),
+            text = tool.describe(data);
+          this.results[tool.name] = data;
+          this.event(agent, tool.name, text, "complete", { data });
+          assignment += `\n${tool.name} result, computed by code: ${text}`;
         } catch {
           this.event(
             agent,
             "Tool skipped",
-            "The suggested simulation inputs were not valid.",
+            "The suggested inputs were not valid.",
           );
         }
       }
@@ -616,15 +635,16 @@ export class Mission {
         if (revision) brief += "\nRevision: " + revision;
       }
       let final = this.sample("Odin");
-      if (this.sim && this.scene.delivery_simulation)
+      const sim = this.results.Simulation;
+      if (sim && this.scene.delivery_simulation)
         final +=
           "\n\n" +
           this.scene.delivery_simulation
             .replace(
               "{probability}",
-              percent(this.sim.probability_at_least_threshold),
+              percent(sim.probability_at_least_threshold),
             )
-            .replace("{p05}", this.sim.p05.toFixed(0));
+            .replace("{p05}", sim.p05.toFixed(0));
       answer = await this.ask(
         "Odin",
         "Delivery",

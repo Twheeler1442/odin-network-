@@ -148,6 +148,11 @@ class TestParity(unittest.TestCase):
         for text, got in zip(OBJECTS, self.browser["objects"]):
             self.assertEqual(engine.parse_object(text), got, text)
 
+    def test_tools(self):
+        """A tool added to one engine has to be added to the other."""
+        want = [[a, t.name, list(t.inputs)] for a, t in engine.TOOLS.items()]
+        self.assertEqual(want, self.browser["tools"])
+
     def test_missions(self):
         prompts = []
 

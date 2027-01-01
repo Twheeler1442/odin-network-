@@ -52,11 +52,13 @@
       "icon": "Midas",
       "title": "Test a business idea",
       "goal": "Stress-test a 30-day pilot with $2,000 overhead and $40 contribution per order. Demand ranges from 20 to 100 orders, most likely 60. Estimate the probability of at least 50 orders.",
-      "simulate": {
-        "low": 20,
-        "likely": 60,
-        "high": 100,
-        "threshold": 50
+      "tools": {
+        "Omnis": {
+          "low": 20,
+          "likely": 60,
+          "high": 100,
+          "threshold": 50
+        }
       },
       "dispatch": {
         "Midas": "Work out break-even and the profit or loss at low, likely and high demand.",
@@ -84,7 +86,6 @@
       "icon": "Apollo",
       "title": "Design a software product",
       "goal": "Design an offline-first inventory app for a repair shop. Include schema, sync risks and acceptance tests.",
-      "simulate": null,
       "dispatch": {
         "Apollo": "Design the schema and the acceptance tests.",
         "Daedalus": "Find what breaks when two devices work offline.",
@@ -112,7 +113,6 @@
       "goal": "Profile the attached CSV, explain missing data, identify meaningful metrics and propose a validation plan.",
       "file": "repair-orders.csv",
       "csv": "order_id,device,turnaround_days,price,rating\nR-1001,Phone,2,89,5\nR-1002,Laptop,4,149,4\nR-1003,Phone,1,79,5\nR-1004,Tablet,3,119,\nR-1005,Phone,2,89,5\nR-1006,Laptop,11,189,2\nR-1007,Phone,1,69,5\nR-1008,Console,6,129,4\nR-1009,Laptop,5,159,\nR-1010,Phone,2,1290,4\nR-1011,Tablet,3,109,5\nR-1012,Phone,1,79,5\nR-1013,Laptop,14,179,\nR-1014,Console,7,139,3\nR-1015,Phone,2,89,5\nR-1016,Laptop,4,149,\nR-1017,Phone,1,69,5\nR-1018,Tablet,4,119,4\nR-1019,Laptop,9,169,\nR-1020,Phone,2,99,5\nR-1021,Console,5,129,\nR-1022,Phone,1,79,4\nR-1023,Laptop,12,189,\nR-1024,Phone,3,89,5\n",
-      "simulate": null,
       "dispatch": {
         "Omnis": "Read the column summary and find what stands out.",
         "Argus": "Explain the missing values and what they could hide.",

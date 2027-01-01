@@ -65,32 +65,47 @@ const PROVIDERS = {
   Other: "",
 };
 const REPO = "https://github.com/Twheeler1442/odin-network-";
+// Starting points for a new agent. Each says what to look at, what to return and
+// what to avoid, which is what makes instructions work.
+const TEMPLATES = {
+  Customer:
+    "Speak for the person who would use or buy this. Say what confuses them, what would make them quit, and the one change that would help most. Point to the exact part of the goal you mean. No praise.",
+  Security:
+    "Look for ways this could be abused or leak data. For each risk give the likely cause, how bad it would be and the cheapest fix. Rank them. If there is not enough detail to judge, say what is missing.",
+  Editor:
+    "Rewrite the key message so a busy person gets it in 20 seconds. Return a headline, three bullets and one call to action. Cut jargon. Keep every number exact.",
+  Planner:
+    "Turn the goal into a checklist. For each step give who should own it, how long it takes and how to tell it is done. Flag any step that depends on something missing.",
+};
 
-/** Per-tab memory. Some embedded pages block storage, so failures are ignored. */
-const memo = {
+/** Browser memory. Some embedded pages block storage, so failures are ignored. */
+const memory = (name) => ({
   get(k) {
     try {
-      return sessionStorage.getItem(k);
+      return window[name].getItem(k);
     } catch {
       return null;
     }
   },
   set(k, v) {
     try {
-      if (v == null) sessionStorage.removeItem(k);
-      else sessionStorage.setItem(k, v);
+      if (v == null) window[name].removeItem(k);
+      else window[name].setItem(k, v);
     } catch {
       // Nothing to remember it in.
     }
   },
   json(k, fallback) {
     try {
-      return JSON.parse(memo.get(k)) || fallback;
+      return JSON.parse(this.get(k)) || fallback;
     } catch {
       return fallback;
     }
   },
-};
+});
+const memo = memory("sessionStorage"), // this tab
+  shelf = memory("localStorage"); // this browser
+const saveAgents = () => shelf.set("odin.agents", JSON.stringify(custom));
 
 let config,
   run,
@@ -105,7 +120,7 @@ let config,
   team = [],
   solo = "Odin",
   attached = null,
-  custom = memo.json("roster", {}),
+  custom = shelf.json("odin.agents", {}),
   { width = 4, seconds = 240, notes = "" } = memo.json("settings", {}),
   key = memo.get("odin") || "",
   generation = 0;
@@ -262,6 +277,8 @@ $("guide").onclick = () => {
     "How Odin works",
     `<ol class="steps">${steps.map(([b, t]) => `<li><b>${b}</b>${t}</li>`).join("")}</ol>` +
       `<button class="primary" id="try">${config?.demo ? "Run the demo" : "Load a starter mission"}</button>` +
+      `<h3>Build your own agent</h3><p>An agent is a name and a set of instructions. Start from a template or write your own, then launch it alone or put it on a team. Odin reads its instructions when he assigns work.</p>` +
+      `<button id="first">Build an agent</button>` +
       `<h3>Modes</h3><dl>${Object.entries(MODES)
         .map(([m, t]) => `<dt>${m}</dt><dd>${t}</dd>`)
         .join("")}</dl>` +
@@ -275,6 +292,7 @@ $("guide").onclick = () => {
       `<p><a href="${REPO}#readme" target="_blank" rel="noopener noreferrer">Full setup guide and source on GitHub</a></p>`,
   );
   for (const b of all("[data-copy]")) b.onclick = () => copy(b.dataset.copy, b);
+  $("first").onclick = () => config && build();
   $("try").onclick = () => {
     closeModal();
     $("fresh").click();
@@ -326,7 +344,8 @@ function draw() {
     if (states[e.agent]?.status !== "running") states[e.agent] = e;
   }
   const nodes = roster().filter(
-    (a, i) => i < 9 || states[a.name] || team.includes(a.name),
+    (a, i) =>
+      i < config.agents.length || states[a.name] || team.includes(a.name),
   );
   const n = nodes.length - 1,
     cx = w / 2,
@@ -342,7 +361,7 @@ function draw() {
     const angle = ((i - 1) * Math.PI * 2) / n,
       x = cx + (i ? rx * Math.sin(angle) : 0),
       y = cy - (i ? ry * Math.cos(angle) : 0),
-      c = colors[i % 9],
+      c = colors[i % colors.length],
       step = states[name],
       busy = active && step?.status === "running",
       state = busy
@@ -379,39 +398,107 @@ for (const [id, delta] of [
 
 function agentInfo(name) {
   const a = roster().find((x) => x.name === name),
-    work = (run?.events || []).filter((e) => e.agent === name);
+    work = (run?.events || []).filter((e) => e.agent === name),
+    worker = !["Odin", "Nemesis"].includes(name),
+    mine = !!custom[name];
   modal(
     `${name} / ${a.label}`,
     `<p>${esc(a.role)}</p><p>Model: ${esc(a.model || "Default")}</p>` +
-      `<div class="row"><button id="direct" class="primary">Assign solo mission</button>` +
-      (custom[name] ? '<button id="retire">Remove specialist</button>' : "") +
+      `<div class="row"><button id="direct" class="primary">Launch alone</button>` +
+      (worker ? '<button id="join">Add to a team</button>' : "") +
       `</div>` +
+      (mine
+        ? '<div class="row minor"><button id="revise">Edit</button><button id="entry">Copy as JSON</button><button id="retire">Remove</button></div>'
+        : "") +
+      (mine && config.demo
+        ? "<p>The demo has no script for agents you build. Connect a model to hear from this one.</p>"
+        : "") +
       (work.length ? "<h3>In this mission</h3>" + steps(work) : ""),
   );
   $("direct").onclick = () => {
     solo = name;
-    if (!a.model) custom[name] = a.role;
+    adopt(a);
     $("mode").value = "Solo";
     context();
     closeModal();
     $("goal").focus();
   };
-  if ($("retire"))
-    $("retire").onclick = () => {
-      delete custom[name];
-      team = team.filter((x) => x !== name);
-      if (solo === name) solo = "Odin";
-      memo.set("roster", JSON.stringify(custom));
+  if (worker)
+    $("join").onclick = () => {
+      adopt(a);
+      if ($("mode").value === "Solo") $("mode").value = "Swarm";
+      if (!team.includes(name)) team = [...team, name].slice(-width);
       context();
-      draw();
-      closeModal();
+      $("team").click();
     };
+  if (!mine) return;
+  $("revise").onclick = () => build(name);
+  // The same shape network.json uses, for making an agent permanent.
+  $("entry").onclick = () =>
+    copy(
+      JSON.stringify({ name, label: "Specialist", role: custom[name] }, null, 2),
+      $("entry"),
+    );
+  confirmed($("retire"), "Remove for good?", () => {
+    delete custom[name];
+    team = team.filter((x) => x !== name);
+    if (solo === name) solo = "Odin";
+    saveAgents();
+    context();
+    draw();
+    closeModal();
+  });
+}
+/** Keep an agent that came with an older mission, so it can be used again. */
+function adopt(a) {
+  if (a.model || custom[a.name]) return;
+  custom[a.name] = a.role;
+  saveAgents();
+}
+/** Form for a new agent, or for editing one you built. */
+function build(name = "") {
+  modal(
+    name ? `Edit ${name}` : "Build an agent",
+    `<form id="add">` +
+      (name
+        ? ""
+        : `<div class="small">START FROM</div><div class="row minor">${Object.keys(
+            TEMPLATES,
+          )
+            .map((t) => `<button type="button" data-template="${t}">${t}</button>`)
+            .join("")}</div>`) +
+      `<label>Name<input required id="name" pattern="[A-Za-z]{1,16}" title="Letters only, up to 16" autocomplete="off" value="${esc(name)}" ${name ? "readonly" : ""}></label>` +
+      `<label>Instructions<textarea required maxlength="600" id="role" rows="6" placeholder="Check every plan for accessibility. List each barrier, who it blocks and the simplest fix. Skip anything you cannot tie to the goal.">${esc(custom[name] || "")}</textarea></label>` +
+      `<p>Say what to look at, what to return and what to avoid. Up to 600 characters. Saved in this browser.</p>` +
+      `<button class="primary">${name ? "Save" : "Build agent"}</button></form>`,
+  );
+  for (const b of all("[data-template]"))
+    b.onclick = () => {
+      $("name").value = b.dataset.template;
+      $("role").value = TEMPLATES[b.dataset.template];
+    };
+  $("add").onsubmit = (e) => {
+    e.preventDefault();
+    const title = $("name").value;
+    if (
+      !name &&
+      (roster().some((a) => a.name.toLowerCase() === title.toLowerCase()) ||
+        title in Object.prototype)
+    )
+      return notify("That name is taken. Pick another.");
+    if (!name && Object.keys(custom).length >= 8)
+      return notify("You have 8 agents, which is the limit. Remove one first.");
+    custom[title] = $("role").value.trim();
+    saveAgents();
+    draw();
+    agentInfo(title);
+  };
 }
 $("agents").onclick = () => {
   if (!config) return;
   modal(
     "Agent directory",
-    '<button id="create">+ Create specialist</button>' +
+    '<button id="create" class="primary">+ Build an agent</button>' +
       roster()
         .map(
           (a) =>
@@ -421,25 +508,7 @@ $("agents").onclick = () => {
   );
   for (const b of all("[data-agent]"))
     b.onclick = () => agentInfo(b.dataset.agent);
-  $("create").onclick = () => {
-    modal(
-      "New specialist",
-      `<form id="add"><label>Name<input required id="name" pattern="[A-Za-z]{1,16}" title="Letters only, up to 16"></label><label>Instructions<textarea required maxlength="600" id="role" placeholder="What should this agent focus on?"></textarea></label><p>Kept in this tab and in missions that use it. Odin reads the instructions when he assigns work.</p><button class="primary">Create agent</button></form>`,
-    );
-    $("add").onsubmit = (e) => {
-      e.preventDefault();
-      const name = $("name").value;
-      if (
-        roster().some((a) => a.name.toLowerCase() === name.toLowerCase()) ||
-        Object.keys(custom).length >= 8 ||
-        name in Object.prototype
-      )
-        return notify("Use a unique name. The limit is 8 specialists.");
-      custom[name] = $("role").value;
-      memo.set("roster", JSON.stringify(custom));
-      $("team").click();
-    };
-  };
+  $("create").onclick = () => build();
 };
 $("settings").onclick = () => {
   if (!config) return;
@@ -468,7 +537,8 @@ $("settings").onclick = () => {
   confirmed($("logout"), local ? "Erase missions and key?" : "Clear it?", async () => {
     generation++;
     await local?.erase();
-    for (const k of ["odin", "roster", "settings", "last"]) memo.set(k);
+    for (const k of ["odin", "settings", "last"]) memo.set(k);
+    shelf.set("odin.agents");
     location.reload();
   });
 };
@@ -493,11 +563,13 @@ function confirmed(button, question, fn) {
 $("team").onclick = () => {
   if (!config) return;
   const single = $("mode").value === "Solo";
-  const agents = roster().filter(
-    (a) =>
-      (single || !["Odin", "Nemesis"].includes(a.name)) &&
-      (a.model || custom[a.name]),
-  );
+  const agents = roster()
+    .filter(
+      (a) =>
+        (single || !["Odin", "Nemesis"].includes(a.name)) &&
+        (a.model || custom[a.name]),
+    )
+    .sort((a, b) => !!custom[b.name] - !!custom[a.name]); // yours first
   modal(
     "Mission team",
     `<p>${
@@ -732,7 +804,7 @@ function renderActions() {
   if (!config.demo)
     action("Reuse goal", () => {
       Object.assign(custom, run.custom);
-      memo.set("roster", JSON.stringify(custom));
+      saveAgents();
       $("goal").value = run.goal;
       $("mode").value = run.mode;
       ({ team, solo } = run);

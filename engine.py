@@ -15,6 +15,8 @@ import random
 import statistics
 import time
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -150,6 +152,35 @@ def describe(sim):
     )
 
 
+@dataclass(frozen=True)
+class Tool:
+    """A calculation one agent can run before it writes its analysis.
+
+    The model only suggests inputs. `run` is ordinary code: it checks them, raises
+    ValueError if they make no sense, and returns a dict that can be saved as JSON.
+    """
+
+    name: str  # shown in the mission feed
+    request: str  # asks the model for the inputs
+    inputs: tuple  # the JSON keys to pass to run, in order
+    run: Callable
+    describe: Callable  # turns the result into a sentence for the agents
+
+
+# One tool per agent. docs/build-agents.md shows how to add one.
+TOOLS = {
+    "Omnis": Tool(
+        name="Simulation",
+        request="For a useful single-variable triangular simulation with supported inputs return "
+        'only JSON {"low":number,"likely":number,"high":number,"threshold":number}. '
+        "Otherwise return null. Never invent inputs.",
+        inputs=("low", "likely", "high", "threshold"),
+        run=simulate,
+        describe=describe,
+    ),
+}
+
+
 def parse_object(text):
     """Return the first JSON object in a reply, even inside a fence or prose."""
     decoder = json.JSONDecoder()
@@ -212,7 +243,7 @@ class Mission:
         )
         self.roles = {**ROLES, **state["custom"]}
         self.scene = scenario(state)
-        self.sim = None
+        self.results = {}
         self.reason = ""
 
     def event(self, agent, stage, text="", status="complete", **extra):
@@ -344,29 +375,25 @@ class Mission:
         )
 
     async def worker(self, agent, assignment):
-        if agent == "Omnis":
+        tool = TOOLS.get(agent)
+        if tool:
             raw = await self.ask(
                 agent,
                 "Tool selection",
-                "For a useful single-variable triangular simulation with supported inputs return "
-                'only JSON {"low":number,"likely":number,"high":number,"threshold":number}. '
-                "Otherwise return null. Never invent inputs.",
-                dumps(self.scene["simulate"]),
+                tool.request,
+                dumps(self.scene.get("tools", {}).get(agent)),
             )
             args = parse_object(raw)
             if args:
                 try:
-                    self.sim = simulate(
-                        *(args[k] for k in ("low", "likely", "high", "threshold"))
-                    )
-                    text = describe(self.sim)
-                    self.event(agent, "Simulation", text, data=self.sim)
-                    assignment += "\nComputed simulation: " + text
-                except (ValueError, KeyError, TypeError, OverflowError):
+                    result = tool.run(*(args[k] for k in tool.inputs))
+                    text = tool.describe(result)
+                    self.results[tool.name] = result
+                    self.event(agent, tool.name, text, data=result)
+                    assignment += f"\n{tool.name} result, computed by code: {text}"
+                except (ValueError, KeyError, TypeError, ArithmeticError):
                     self.event(
-                        agent,
-                        "Tool skipped",
-                        "The suggested simulation inputs were not valid.",
+                        agent, "Tool skipped", "The suggested inputs were not valid."
                     )
         return await self.ask(
             agent,
@@ -470,10 +497,11 @@ class Mission:
                 if revision:
                     brief += "\nRevision: " + revision
             final = self.sample("Odin")
-            if self.sim and "delivery_simulation" in self.scene:
+            sim = self.results.get("Simulation")
+            if sim and "delivery_simulation" in self.scene:
                 final += "\n\n" + self.scene["delivery_simulation"].format(
-                    probability=f"{self.sim['probability_at_least_threshold']:.1%}",
-                    p05=f"{self.sim['p05']:.0f}",
+                    probability=f"{sim['probability_at_least_threshold']:.1%}",
+                    p05=f"{sim['p05']:.0f}",
                 )
             answer = await self.ask(
                 "Odin",

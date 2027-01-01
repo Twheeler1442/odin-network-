@@ -8,13 +8,14 @@ Runs in your browser on a phone or computer. Nothing to install, no account. It 
 
 ![A mission running: agents light up on the map, then the report, the simulation chart and the timeline appear](docs/demo.webp)
 
-[What it does](#what-it-does) · [Run it](#run-it) · [Use a real model](#use-a-real-model) · [How it works](#how-it-works) · [Deploy](#deploy) · [Privacy and limits](#privacy-and-limits) · [Troubleshooting](#troubleshooting)
+[What it does](#what-it-does) · [Run it](#run-it) · [Use a real model](#use-a-real-model) · [Build agents](#build-your-own-agents) · [How it works](#how-it-works) · [Deploy](#deploy) · [Privacy and limits](#privacy-and-limits) · [Troubleshooting](#troubleshooting)
 
 ## What it does
 
 - **Splits the work.** Odin picks two to eight specialists, or briefs the team you choose by hand.
 - **Works in parallel.** The timeline shows who worked when and how much time that saved.
 - **Argues with itself.** Nemesis reviews every report before the final answer. Council and Adversarial modes add another round.
+- **Takes your own agents.** Build one from a template in the app, then launch it alone or on a team.
 - **Does real math.** Omnis runs 10,000 seeded simulation trials and charts the odds. Your CSV is summarized by code, not by a model.
 - **Keeps a record.** Every step is saved and readable. Follow up on a result, export it, or copy it out.
 
@@ -28,7 +29,7 @@ Runs in your browser on a phone or computer. Nothing to install, no account. It 
 | **Argus** | Separates facts from assumptions | **Athena** | Options and sequence |
 | **Omnis** | Statistics and simulation | **Echo** | Compares with earlier missions |
 | **Apollo** | Software design and code | **Nemesis** | Challenges everyone else |
-| **Daedalus** | Engineering limits | **Yours** | Up to eight custom specialists |
+| **Daedalus** | Engineering limits | **[Yours](#build-your-own-agents)** | Up to eight that you build |
 
 ### The modes
 
@@ -136,6 +137,37 @@ ODIN_ROUTES='{"Omnis":{"model":"math-model"},"Apollo":{"url":"http://127.0.0.1:1
 An agent with its own `url` uses the key named in its `key_env`, or no key. Your main key is never sent to another address. Inside Docker, `127.0.0.1` means the container, so use an address it can reach.
 
 </details>
+
+## Build your own agents
+
+An agent is a name and a set of instructions. You need no code to build one.
+
+![Phone view: the agent builder with templates, a finished agent's card, choosing its team, and the agent on the map](docs/build-agent.webp)
+
+**Build it**
+
+1. Open **Agents** and press **Build an agent**.
+2. Press a template (Customer, Security, Editor or Planner) or start blank.
+3. Name it and write its instructions: what to look at, what to return, what to avoid.
+4. Press **Build agent**.
+
+**Launch it**
+
+1. On its card, press **Launch alone** to test it, or **Add to a team** to put it beside other specialists.
+2. Type a goal and press **Launch mission**.
+3. Tap your agent on the map to read what it wrote.
+
+On **Auto team**, Odin can also pick your agent by himself when it suits the goal. Your agents are saved in your browser.
+
+**Go further** with the [build and launch guide](docs/build-agents.md):
+
+| Goal | What you change |
+| --- | --- |
+| [Write instructions that work](docs/build-agents.md#2-write-instructions-that-work) | Weak and strong examples |
+| [Keep an agent for good](docs/build-agents.md#3-make-it-permanent) | One entry in `web/network.json` |
+| [Give it its own model](docs/build-agents.md#4-give-it-its-own-model) | One line in `.env` |
+| [Give it a calculator or other tool](docs/build-agents.md#5-give-it-a-tool) | About 15 lines of Python |
+| [Launch from a script](docs/build-agents.md#6-launch-from-a-script) | One `curl` request |
 
 ## How it works
 

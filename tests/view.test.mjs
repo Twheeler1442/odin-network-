@@ -56,15 +56,16 @@ test("histogram reports the simulated odds", () => {
 
 test("excerpt drops Markdown symbols", () => {
   assert.equal(excerpt("## Hi\n\n**there** `x`"), "Hi there x");
+  assert.equal(excerpt("- a\n- b"), "a · b");
 });
 
 test("spells out the steps that answer in JSON", () => {
   const step = (stage, text) => stepText({ stage, text, status: "complete" });
   assert.equal(step("Dispatch", '{"Midas":"Costs"}'), "- **Midas:** Costs");
-  assert.match(step("Tool selection", "null"), /^No simulation/);
+  assert.match(step("Tool selection", "null"), /^Not used/);
   assert.equal(
     step("Tool selection", '{"low":1,"likely":2,"high":3,"threshold":2}'),
-    "Simulate low 1, likely 2, high 3, threshold 2",
+    "Inputs: low 1, likely 2, high 3, threshold 2",
   );
   assert.equal(step("Dispatch", "I cannot"), "I cannot");
 });

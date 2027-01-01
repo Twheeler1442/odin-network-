@@ -149,9 +149,10 @@ export const excerpt = (text, size = 110) => {
   const plain = String(text)
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/^\s*\|.*$/gm, " ")
-    .replace(/^\s*([-+*]|\d+[.)])\s+/gm, "")
+    .replace(/^\s*([-+*]|\d+[.)])\s+/gm, "· ")
     .replace(/[*_`#>|]+/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/^[\s·]+/, "")
     .trim();
   return plain.length > size ? plain.slice(0, size).trimEnd() + "…" : plain;
 };
@@ -168,12 +169,14 @@ export function stepText(event) {
   if (stage === "Tool selection") {
     const args = parseObject(text);
     if (!args)
-      return "No simulation. The goal has no single numeric range to test.";
+      return "Not used. The goal does not give the numbers this tool needs.";
     return (
-      "Simulate " +
-      ["low", "likely", "high", "threshold"]
-        .filter((k) => Number.isFinite(args[k]))
-        .map((k) => `${k} ${number(args[k])}`)
+      "Inputs: " +
+      Object.entries(args)
+        .map(
+          ([k, v]) =>
+            `${k.replaceAll("_", " ")} ${Number.isFinite(v) ? number(v) : v}`,
+        )
         .join(", ")
     );
   }

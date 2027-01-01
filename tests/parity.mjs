@@ -48,5 +48,6 @@ console.log(
     }),
     objects: cases.objects.map(engine.parseObject),
     missions,
+    tools: Object.entries(engine.TOOLS).map(([agent, t]) => [agent, t.name, t.inputs]),
   }),
 );
