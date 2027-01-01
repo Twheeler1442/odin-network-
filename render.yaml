@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: odin-network
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    numInstances: 1
+    disk:
+      name: missions
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ODIN_TOKEN
+        generateValue: true
+      - key: ODIN_MODEL
+        sync: false
+      - key: ODIN_API_KEY
+        sync: false

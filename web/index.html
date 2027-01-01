@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Odin Network</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 40 44" aria-hidden="true">
+          <path
+            d="M20 2 37 12V31L20 42 3 31V12Z M20 10 30 16V27L20 34 10 27V16Z M20 2V10M20 34V42M3 12L10 16M30 16L37 12M20 16L25 23 20 28 15 23Z"
+          /></svg
+        >ODIN <span>NETWORK</span>
+      </div>
+      <nav>
+        <button id="home" class="current" data-icon="network">Workspace</button
+        ><button id="agents" data-icon="users">Agents</button
+        ><button id="history" data-icon="clock">History</button>
+      </nav>
+      <div class="account">
+        <span class="badge" id="connection">Connecting</span
+        ><button id="settings" title="Settings" data-icon="gear"></button>
+      </div>
+    </header>
+    <main>
+      <section class="stage">
+        <div class="heading">
+          <div>
+            <div class="eyebrow">MISSION CONTROL</div>
+            <h1>Agent network</h1>
+          </div>
+          <button id="fresh" data-icon="plus">New mission</button>
+        </div>
+        <div class="map" id="map">
+          <div id="graph"></div>
+          <div class="maptools">
+            <button id="minus" title="Zoom out" data-icon="minus"></button
+            ><button id="reset" title="Reset view" data-icon="focus"></button
+            ><button id="plus" title="Zoom in" data-icon="plus"></button>
+          </div>
+          <div class="legend" id="legend"></div>
+        </div>
+        <form id="composer">
+          <div id="context"></div>
+          <textarea
+            id="goal"
+            required
+            maxlength="6000"
+            aria-label="Mission objective"
+            placeholder="What should the network work on?"
+          ></textarea>
+          <div class="bar">
+            <button
+              type="button"
+              id="attach"
+              title="Attach CSV or text"
+              data-icon="clip"
+            ></button
+            ><input hidden type="file" id="file" accept=".csv,.txt,.md" />
+            <select id="mode" aria-label="Execution mode">
+              <option>Swarm</option>
+              <option>Solo</option>
+              <option>Council</option>
+              <option>Adversarial</option>
+            </select>
+            <button type="button" id="team" data-icon="tune">Auto team</button>
+            <button class="primary" id="launch" data-icon="arrow">
+              Launch mission
+            </button>
+          </div>
+        </form>
+        <div class="foot" id="foot"></div>
+      </section>
+      <aside>
+        <div class="sidehead">
+          <h2 data-icon="pulse">Mission feed</h2>
+          <span id="status">Standby</span>
+        </div>
+        <div class="tabs">
+          <button class="current" id="activity">Activity</button
+          ><button id="report">Output</button
+          ><button id="stats">Telemetry</button>
+        </div>
+        <div id="feed"></div>
+        <div id="actions"></div>
+      </aside>
+    </main>
+    <dialog id="dialog">
+      <div class="sidehead">
+        <h2 id="title"></h2>
+        <button id="close" title="Close" data-icon="close"></button>
+      </div>
+      <div id="panel"></div>
+    </dialog>
+    <div id="toast" role="alert" hidden></div>
+  </body>
+</html>
