@@ -80,7 +80,9 @@ class TestGuide(unittest.TestCase):
         out = subprocess.run(
             ["node", "--input-type=module", "-e", code], capture_output=True, text=True
         )
-        self.assertEqual(out.stdout.strip(), "Reorder when stock falls to 320.", out.stderr)
+        self.assertEqual(
+            out.stdout.strip(), "Reorder when stock falls to 320.", out.stderr
+        )
 
     def test_routes_and_request(self):
         routes = re.search(r"ODIN_ROUTES='(.*?)'", GUIDE)[1]
@@ -96,7 +98,9 @@ class TestGuide(unittest.TestCase):
     def test_links_and_commands_point_at_real_files(self):
         for page in [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]:
             text = page.read_text("utf-8")
-            for target in re.findall(r"(?:\]\(|src=\")(?!http|#|mailto)([^)\"#]+)", text):
+            for target in re.findall(
+                r"(?:\]\(|src=\")(?!http|#|mailto)([^)\"#]+)", text
+            ):
                 with self.subTest(page=page.name, target=target):
                     self.assertTrue((page.parent / target).exists())
             anchors = {

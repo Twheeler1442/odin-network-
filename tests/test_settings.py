@@ -20,7 +20,8 @@ class TestSettings(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(load({}), Settings())
         blank = dict.fromkeys(
-            ("ODIN_ROUTES", "ODIN_URL", "ODIN_MODEL", "ODIN_CALL_LIMIT", "ODIN_TOKEN"), ""
+            ("ODIN_ROUTES", "ODIN_URL", "ODIN_MODEL", "ODIN_CALL_LIMIT", "ODIN_TOKEN"),
+            "",
         )
         self.assertEqual(load(blank), Settings())
         self.assertTrue(load({}).demo)
@@ -37,7 +38,10 @@ class TestSettings(unittest.TestCase):
 
     def test_bad_values_name_the_setting(self):
         for env, words in (
-            ({"ODIN_CONCURRENCY": "0"}, "ODIN_CONCURRENCY must be a whole number from 1"),
+            (
+                {"ODIN_CONCURRENCY": "0"},
+                "ODIN_CONCURRENCY must be a whole number from 1",
+            ),
             ({"ODIN_CALL_LIMIT": "abc"}, "ODIN_CALL_LIMIT must be a whole number"),
             ({"ODIN_MAX_TOKENS": "-5"}, "ODIN_MAX_TOKENS must be"),
             ({"ODIN_MISSIONS": "1.5"}, "ODIN_MISSIONS must be"),

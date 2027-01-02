@@ -93,12 +93,15 @@ class Missions:
         return body
 
     async def page(self, search, before):
-        rows = {r["id"]: r for r in await asyncio.to_thread(self.store.page, search, before)}
+        rows = {
+            r["id"]: r for r in await asyncio.to_thread(self.store.page, search, before)
+        }
         for uid, (_, created, _, body) in self.waiting.items():
             s = json.loads(body)
             if search.lower() in s["goal"].lower() and (not before or created < before):
                 rows[uid] = {
-                    k: s.get(k) for k in ("id", "created", "status", "goal", "mode", "by")
+                    k: s.get(k)
+                    for k in ("id", "created", "status", "goal", "mode", "by")
                 }
         return sorted(rows.values(), key=lambda r: -r["created"])[:100]
 
@@ -280,7 +283,8 @@ def check(data):
     except ValidationError as error:
         place = error.errors()[0]["loc"]
         raise HTTPException(
-            422, PROBLEMS.get(place[0] if place else "", "The request is not valid JSON.")
+            422,
+            PROBLEMS.get(place[0] if place else "", "The request is not valid JSON."),
         ) from None
     names = {*ROSTER.values(), *body.custom}
     for problem, found in (

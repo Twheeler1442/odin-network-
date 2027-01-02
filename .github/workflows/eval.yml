@@ -1,0 +1,42 @@
+name: Compare one agent with a team
+# Costs real money with your provider. Runs only when you start it by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model ID
+        required: true
+      url:
+        description: API address
+        default: https://api.openai.com/v1
+      quick:
+        description: 5 goals once (about 150 calls) instead of 15 goals three times (about 1,300)
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      ODIN_MODEL: ${{ inputs.model }}
+      ODIN_URL: ${{ inputs.url }}
+      ODIN_API_KEY: ${{ secrets.ODIN_API_KEY }}
+      QUICK: ${{ inputs.quick && '--quick' || '' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt
+      - run: python evals/run.py $QUICK
+      - if: always()
+        run: python evals/score.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eval
+          path: |
+            evals/answers.jsonl
+            evals/results.md

@@ -1,0 +1,9 @@
+# The packages Odin uses directly. requirements.txt is the full, locked list made from
+# this one. After a change here, run:
+#   uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.txt
+fastapi==0.141.1
+httpx[socks]==0.28.1
+pydantic==2.13.4
+# The sign-in check must never meet a version before 1.0.1 (CVE-2026-48710).
+starlette==1.11.2
+uvicorn==0.52.1

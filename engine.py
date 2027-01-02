@@ -80,7 +80,9 @@ def delimiter(raw):
 def measure(text, european):
     """Read 1290, $1,290.50, (12), 45% or 1.290,50 as (number, unit), else None."""
     negative = text.startswith("(") and text.endswith(")")
-    match = (EU_CELL if european else US_CELL).fullmatch(text[1:-1] if negative else text)
+    match = (EU_CELL if european else US_CELL).fullmatch(
+        text[1:-1] if negative else text
+    )
     if not match:
         return None
     before, symbol, after, digits, unit = match.groups()
@@ -100,7 +102,9 @@ def profile(raw):
     separator = delimiter(raw)
     try:
         headers, *rows = [
-            row for row in csv.reader(io.StringIO(raw), delimiter=separator, strict=True) if row
+            row
+            for row in csv.reader(io.StringIO(raw), delimiter=separator, strict=True)
+            if row
         ] or [[]]
     except csv.Error:
         raise ValueError("Check the quotes in the file.") from None
@@ -112,7 +116,9 @@ def profile(raw):
     ):
         raise ValueError("Use 1 to 40 different, named columns.")
     if len(rows) > 20000 or any(len(row) != len(headers) for row in rows):
-        raise ValueError("Every row needs the same number of values, up to 20,000 rows.")
+        raise ValueError(
+            "Every row needs the same number of values, up to 20,000 rows."
+        )
     if not rows:
         raise ValueError("The file has no rows under its header.")
     european = separator == ";" and any(
@@ -400,7 +406,11 @@ class Mission:
             legacy = (url, model) not in COMPLETION_TOKENS
             try:
                 r = await self.post(url, model, key, messages, legacy, cap)
-            except (httpx.ConnectTimeout, httpx.NetworkError, httpx.RemoteProtocolError):
+            except (
+                httpx.ConnectTimeout,
+                httpx.NetworkError,
+                httpx.RemoteProtocolError,
+            ):
                 failures += 1
                 if failures >= ATTEMPTS:
                     raise MissionError("Could not reach the provider") from None
@@ -441,7 +451,9 @@ class Mission:
                 else "The model sent an empty reply"
             )
         cut = cut or len(output) > 12000
-        return output[:12000], dict(tokens=tokens, **({"truncated": True} if cut else {}))
+        return output[:12000], dict(
+            tokens=tokens, **({"truncated": True} if cut else {})
+        )
 
     async def ask(self, agent, stage, task, sample):
         start = time.monotonic()
@@ -532,7 +544,9 @@ class Mission:
         plan = await self.ask(
             "Odin",
             "Dispatch",
-            fill("assign", request=request, roles=dumps({a: self.roles[a] for a in pool})),
+            fill(
+                "assign", request=request, roles=dumps({a: self.roles[a] for a in pool})
+            ),
             dumps({a: self.scene["dispatch"].get(a, self.roles[a]) for a in team})
             if team
             else dumps(self.scene["dispatch"]),
@@ -628,6 +642,7 @@ class Mission:
         self.s["truncated"] = bool(self.s["events"][-1].get("truncated"))
         self.s["status"] = (
             "partial"
-            if self.s["truncated"] or any(e["status"] == "failed" for e in self.s["events"])
+            if self.s["truncated"]
+            or any(e["status"] == "failed" for e in self.s["events"])
             else "complete"
         )

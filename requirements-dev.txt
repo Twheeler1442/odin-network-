@@ -1,0 +1,4 @@
+# Tools for working on Odin. Running it needs only requirements.txt.
+coverage==7.18.1
+pip-audit==2.10.1
+ruff==0.17.8

@@ -1,7 +1,7 @@
 """Mission storage in one SQLite file, with a backup and restore command.
 
-    python store.py backup  odin-backup.db
-    python store.py restore odin-backup.db      stop the server first
+python store.py backup  odin-backup.db
+python store.py restore odin-backup.db      stop the server first
 """
 
 import argparse
@@ -37,7 +37,9 @@ class Store:
                 "(id TEXT PRIMARY KEY,created REAL,status TEXT,body TEXT)"
             )
             c.execute("CREATE INDEX IF NOT EXISTS runs_created ON runs(created)")
-            c.execute("CREATE TABLE IF NOT EXISTS pulse(id INTEGER PRIMARY KEY,at REAL)")
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS pulse(id INTEGER PRIMARY KEY,at REAL)"
+            )
 
     def save(self, rows):
         """Write missions given as (id, created, status, JSON text)."""
@@ -60,7 +62,9 @@ class Store:
                 (before or 1e12, f"%{term}%", limit),
             ).fetchall()
         return [
-            dict(zip(("id", "created", "status", "goal", "mode", "by"), row, strict=True))
+            dict(
+                zip(("id", "created", "status", "goal", "mode", "by"), row, strict=True)
+            )
             for row in rows
         ]
 
@@ -85,7 +89,9 @@ class Store:
 def copy(source, target):
     """Copy a database with SQLite's own backup, which is safe while it is in use."""
     with (
-        closing(sqlite3.connect(f"{Path(source).resolve().as_uri()}?mode=ro", uri=True)) as a,
+        closing(
+            sqlite3.connect(f"{Path(source).resolve().as_uri()}?mode=ro", uri=True)
+        ) as a,
         closing(sqlite3.connect(target)) as b,
     ):
         if a.execute("PRAGMA integrity_check").fetchone()[0] != "ok":

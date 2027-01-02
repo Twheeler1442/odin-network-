@@ -91,7 +91,7 @@ export function setComposer(demo) {
   goal.readOnly = demo;
   $("attach").hidden = demo;
   $("launch").innerHTML =
-    icon("arrow") + `<span>${demo ? "Run demo" : "Launch mission"}</span>`;
+    icon("arrow") + `<span>${demo ? "Run demo" : 'Launch<span class="wide"> mission</span>'}</span>`;
 }
 
 const demoOnly = () =>

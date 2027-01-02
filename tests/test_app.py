@@ -203,7 +203,10 @@ class TestOdin(unittest.TestCase):
         self.assertIn("Check accessibility", self.calls[0]["messages"][1]["content"])
 
     def test_rate_limit_is_retried(self):
-        refusals = [httpx.Response(429, headers={"retry-after": "0"}), httpx.Response(503)]
+        refusals = [
+            httpx.Response(429, headers={"retry-after": "0"}),
+            httpx.Response(503),
+        ]
         self.reply = lambda body: refusals.pop() if refusals else None
         s = self.finished(self.start(mode="Solo"))
         self.assertEqual(s["status"], "complete")
@@ -266,9 +269,7 @@ class TestOdin(unittest.TestCase):
 
     def test_preview_scenarios(self):
         self.demo()
-        s = self.finished(
-            self.start(mode="Solo", solo="Apollo", scenario="product")
-        )
+        s = self.finished(self.start(mode="Solo", solo="Apollo", scenario="product"))
         self.assertIn("offline-first", s["goal"])
         self.assertIn("stock_moves", s["answer"])
         self.assertTrue(s["demo"])
@@ -322,7 +323,9 @@ class TestOdin(unittest.TestCase):
 
     def test_the_report_keeps_its_calls(self):
         """A burst of errors may use up the cap, but never the final report."""
-        everyone = {a: "work" for a in engine.ROLES if a not in ("Odin", "Nemesis", "Echo")}
+        everyone = {
+            a: "work" for a in engine.ROLES if a not in ("Odin", "Nemesis", "Echo")
+        }
         busy = iter(range(1000))
 
         def reply(body):
@@ -331,7 +334,8 @@ class TestOdin(unittest.TestCase):
                 return httpx.Response(503)
             if "Assign " in prompt:
                 return httpx.Response(
-                    200, json={"choices": [{"message": {"content": json.dumps(everyone)}}]}
+                    200,
+                    json={"choices": [{"message": {"content": json.dumps(everyone)}}]},
                 )
 
         self.reply = reply
@@ -419,7 +423,9 @@ class TestOdin(unittest.TestCase):
 
     def test_long_reports_say_they_were_cut(self):
         self.reply = lambda body: (
-            httpx.Response(200, json={"choices": [{"message": {"content": "x" * 6000}}]})
+            httpx.Response(
+                200, json={"choices": [{"message": {"content": "x" * 6000}}]}
+            )
             if "budget" in body["messages"][-1]["content"]
             else None
         )
@@ -550,7 +556,15 @@ class TestHostHeader(unittest.TestCase):
 
     def test_raw_requests(self):
         for path in ("/api/runs", "/api/config"):
-            for host in (b"x/?", b"x/", b"x?", b"x#", b"localhost/?", b"a#@localhost", b""):
+            for host in (
+                b"x/?",
+                b"x/",
+                b"x?",
+                b"x#",
+                b"localhost/?",
+                b"a#@localhost",
+                b"",
+            ):
                 with self.subTest(path=path, host=host):
                     self.assertEqual(asyncio.run(self.status(path, host)), 401)
 

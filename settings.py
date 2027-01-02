@@ -93,7 +93,9 @@ def load(env):
         if route.get("url"):
             address(f"{where}: url", str(route["url"]))
         if route.get("key_env") and not env.get(route["key_env"]):
-            log.warning("%s: %s is not set, so no key is sent.", where, route["key_env"])
+            log.warning(
+                "%s: %s is not set, so no key is sent.", where, route["key_env"]
+            )
         if agent not in ROSTER:
             close = get_close_matches(agent, ROSTER, 1, 0.75)
             if close:

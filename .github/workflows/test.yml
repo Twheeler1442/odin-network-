@@ -1,29 +1,99 @@
 name: Verify Odin
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * 1" # new advisories appear without a commit
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  test:
+  check:
+    name: Lint and audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: '3.12'
-      - run: python -m pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -v
-      - run: node --test tests/view.test.mjs tests/local.test.mjs
+          python-version: "3.13"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pip-audit -r requirements.txt --require-hashes --disable-pip
       - run: for f in web/*.js; do node --check "$f"; done
+      - run: npm audit --audit-level=high
+
+  test:
+    name: Tests, ${{ matrix.os }}, Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m coverage run -m unittest discover -s tests -v
+      - run: python -m coverage report
+      - run: node --test tests/view.test.mjs tests/local.test.mjs
       - name: Check the one-command start
-        run: |
-          python start.py --no-browser --port 8100 &
-          curl --fail --retry 60 --retry-all-errors --retry-delay 1 http://127.0.0.1:8100/health
-          curl --fail http://127.0.0.1:8100/api/config
-          kill $!
+        run: python -m unittest tests.test_start -v
+        env:
+          ODIN_TEST_START: "1"
+
+  interface:
+    name: Interface, ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - run: python -m pip install -r requirements.txt
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run test:ui
+        env:
+          ODIN_BROWSER: ${{ matrix.browser }}
+
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: a-token-used-only-in-this-check
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - run: docker build -t odin:test .
-      - name: Check container readiness
+      - name: Check readiness, sign-in and backup
         run: |
-          docker run -d --name odin -e ODIN_TOKEN=ci-only -p 127.0.0.1:8000:8000 odin:test
+          docker run -d --name odin -e ODIN_TOKEN=$TOKEN -p 127.0.0.1:8000:8000 odin:test
           trap "docker logs odin" EXIT
           curl --fail --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/health
-          curl --fail -H 'Authorization: Bearer ci-only' http://127.0.0.1:8000/api/config
+          curl --fail -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/api/config
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: x/?' http://127.0.0.1:8000/api/runs)" = 401
+          docker exec odin python store.py backup /data/backup.db
+      - name: Check that bad settings stop it with a clear message
+        run: |
+          ! docker run --rm -e ODIN_TOKEN=short odin:test 2> problem.txt
+          grep "ODIN_TOKEN is too short" problem.txt

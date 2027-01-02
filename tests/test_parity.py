@@ -11,10 +11,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from fastapi import HTTPException
 
 import app
 import engine
-from fastapi import HTTPException
 from settings import NETWORK, Settings
 
 SCRIPT = Path(__file__).with_name("parity.mjs")
@@ -64,7 +64,10 @@ OBJECTS = [
 ]
 REPLIES = [
     ["Assign ", '{"Midas": "budget", "Omnis": "forecast", "Nobody": "x"}'],
-    ["triangular simulation", '```\n{"low":0,"likely":50,"high":100,"threshold":50}\n```'],
+    [
+        "triangular simulation",
+        '```\n{"low":0,"likely":50,"high":100,"threshold":50}\n```',
+    ],
 ]
 
 
@@ -127,7 +130,9 @@ MISSIONS = [
     mission(live=True, mode="Council", notes="Café – 日本"),
     mission(live=True, mode="Adversarial", team=["Apollo", "Midas"]),
     mission(live=True, mode="Solo", solo="Ada", custom={"Ada": "Check accessibility"}),
-    mission(live=True, mode="Solo", solo="Omnis", instructions="Use {braces} and metric"),
+    mission(
+        live=True, mode="Solo", solo="Omnis", instructions="Use {braces} and metric"
+    ),
     mission(live=True, history={"goal": "before", "answer": "after"}),
     # trouble: requests that contain `cue` go wrong this many times.
     mission(live=True, trouble=dict(cue="budget", kind="drop", times=2)),
@@ -246,7 +251,9 @@ class TestParity(unittest.TestCase):
                 200,
                 request=httpx.Request("POST", url),
                 json={
-                    "choices": [{"message": {"content": text}, "finish_reason": reason}],
+                    "choices": [
+                        {"message": {"content": text}, "finish_reason": reason}
+                    ],
                     "usage": {"total_tokens": 17},
                 },
             )
@@ -256,7 +263,9 @@ class TestParity(unittest.TestCase):
 
         def steps(state):
             # A browser cannot tell why it was turned away, so it says a little more.
-            hint = plain(". Check the address and that it accepts requests from a browser")
+            hint = plain(
+                ". Check the address and that it accepts requests from a browser"
+            )
             keys = ("agent", "stage", "status", "text")
             return sorted(
                 plain("|".join(e[k] for k in keys)).replace(hint, "")

@@ -97,14 +97,15 @@ def main():
         "--no-browser", action="store_true", help="do not open a browser window"
     )
     options = parser.parse_args()
-    if sys.version_info < (3, 11):
+    if sys.version_info < (3, 11):  # noqa: UP036, older versions can still run this file
         sys.exit("Odin needs Python 3.11 or newer. Get it at python.org/downloads.")
     try:
         python = prepare()
     except subprocess.CalledProcessError:
         sys.exit("Could not install the packages. Check your internet connection.")
     env = {**read_env(ROOT / ".env"), **os.environ}
-    if not env.get("ODIN_TOKEN"):
+    shared = env.get("ODIN_TOKEN") or env.get("ODIN_USERS", "{}") not in ("", "{}")
+    if not shared:
         # Only this computer can reach the server, so no sign-in is needed.
         env["ODIN_LOCAL"] = "1"
     signal.signal(signal.SIGTERM, stop)
@@ -120,9 +121,9 @@ def main():
     try:
         wait_until_ready(url, server)
         print(f"Odin is running at {url}")
-        if env.get("ODIN_TOKEN"):
-            print("Sign in with the ODIN_TOKEN from your .env file.")
-        elif not env.get("ODIN_MODEL"):
+        if shared:
+            print("Sign in with the access token from your .env file.")
+        if not env.get("ODIN_MODEL") and "model" not in env.get("ODIN_ROUTES", ""):
             print("Demo mode. Add a model in .env to run your own goals.")
         print("Press Ctrl+C to stop.")
         if not options.no_browser:
