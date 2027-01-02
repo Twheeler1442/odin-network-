@@ -9,3 +9,6 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .codex/
+node_modules/
+test-results/
+.superpowers/

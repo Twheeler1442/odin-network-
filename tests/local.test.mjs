@@ -88,7 +88,7 @@ test("stops a mission and closes its open steps", async () => {
     goal: "x",
     scenario: "product",
   });
-  await assert.rejects(local.api("runs/" + id, "DELETE"), /Stop mission/);
+  await assert.rejects(local.api("runs/" + id, "DELETE"), { status: 409 });
   const s = await local.api(`runs/${id}/stop`, "POST", {});
   assert.equal(s.status, "cancelled");
   assert.deepEqual(s.events.map((e) => e.status), ["cancelled"]);
@@ -135,8 +135,9 @@ test("rejects what the server rejects", async () => {
     { goal: "x", width: 90 },
     { goal: "x", solo: "Missing" },
     { goal: "x", team: ["Nemesis"] },
+    { goal: "x", custom: Object.fromEntries([..."abcdefghi"].map((c) => [c, "x"])) },
   ])
-    await assert.rejects(local.api("runs", "POST", body), JSON.stringify(body));
+    await assert.rejects(local.api("runs", "POST", body), { status: 422 });
   assert.deepEqual(await local.api("runs"), []);
 });
 
@@ -173,4 +174,112 @@ test("uses Claude when the page offers it", async () => {
   assert.equal(config.agents[0].model, "Claude");
   const { id } = await local.api("runs", "POST", { goal: "x", mode: "Solo" });
   assert.equal((await finished(local, id)).answer, "from Claude");
+});
+
+test("keeps the key out of storage at a shared address", async () => {
+  globalThis.fetch = async () => answer();
+  const local = createLocal(network, { shared: true });
+  local.connect(live);
+  assert.equal((await local.api("config")).demo, false);
+  const stored = JSON.stringify([localStorage, sessionStorage]);
+  assert.ok(!stored.includes('\\"k\\"') && !stored.includes('"k"'), stored);
+  const again = await createLocal(network, { shared: true }).api("config");
+  assert.equal(again.demo, true);
+  assert.equal(again.reconnect, true);
+  assert.equal(again.provider.model, "m");
+});
+
+test("sends the reply length you chose", async () => {
+  let sent;
+  globalThis.fetch = async (_, { body }) => ((sent = JSON.parse(body)), answer());
+  const local = createLocal(network);
+  local.connect({ ...live, maxTokens: 5000 });
+  const { id } = await local.api("runs", "POST", { goal: "x", mode: "Solo" });
+  await finished(local, id);
+  assert.equal(sent.max_tokens, 5000);
+});
+
+test("retry reuses the CSV summary and the team", async () => {
+  globalThis.fetch = async () => answer();
+  const local = createLocal(network);
+  local.connect(live);
+  const first = await local.api("runs", "POST", {
+    goal: "x",
+    mode: "Solo",
+    csv: "a\n1\n3\n",
+    notes: "n",
+    instructions: "i",
+  });
+  await finished(local, first.id);
+  const again = await local.api(`runs/${first.id}/retry`, "POST", {});
+  assert.notEqual(again.id, first.id);
+  assert.deepEqual(again.profile, first.profile);
+  assert.equal(again.notes + again.instructions, "ni");
+  await finished(local, again.id);
+  local.connect({ kind: "demo" });
+  await assert.rejects(local.api(`runs/${first.id}/retry`, "POST", {}), { status: 409 });
+});
+
+test("a duplicated tab sees a mission that is still running", async () => {
+  const held = new Map();
+  const locks = {
+    request: (name, work) => {
+      held.set(name, 1);
+      return work().finally(() => held.delete(name));
+    },
+    query: async () => ({ held: [...held.keys()].map((name) => ({ name })) }),
+  };
+  const local = createLocal(network, { locks });
+  const { id, created } = await local.api("runs", "POST", { goal: "x" });
+  const key = "odin.run." + id,
+    older = JSON.parse(localStorage[key]);
+  localStorage[key] = JSON.stringify({ ...older, created: created - 5 });
+  const copy = createLocal(network, { locks }); // same tab ID, as after Duplicate Tab
+  assert.equal((await copy.api("runs/" + id)).status, "running");
+  held.clear();
+  assert.equal((await copy.api("runs/" + id)).status, "interrupted");
+  await local.erase();
+});
+
+test("backs up and restores", async () => {
+  globalThis.fetch = async () => answer();
+  const local = createLocal(network);
+  local.connect(live);
+  const { id } = await local.api("runs", "POST", { goal: "keep", mode: "Solo" });
+  await finished(local, id);
+  const backup = JSON.parse(JSON.stringify(await local.api("backup")));
+  reset();
+  const other = createLocal(network);
+  backup.missions.push({ id: "../x", goal: 1 }, null);
+  assert.deepEqual(await other.api("backup", "POST", backup), { restored: 1 });
+  assert.equal((await other.api("runs"))[0].goal, "keep");
+});
+
+test("finds missions by goal and continues from a date", async () => {
+  const local = createLocal(network);
+  const missions = Array.from({ length: 120 }, (_, i) => ({
+    id: String(i).padStart(12, "0"),
+    goal: i === 3 ? "100% sure" : "goal " + i,
+    status: "complete",
+    mode: "Solo",
+    created: i + 1,
+    seconds: 240,
+    events: [],
+  }));
+  await local.api("backup", "POST", { missions });
+  const first = await local.api("runs");
+  assert.equal(first.length, 100);
+  assert.equal((await local.api("runs?before=" + first.at(-1).created)).length, 20);
+  assert.equal((await local.api("runs?q=100%25"))[0].created, 4);
+});
+
+test("lists the provider's models, or nothing", async () => {
+  globalThis.fetch = async (url) =>
+    new Response(JSON.stringify({ data: [{ id: "b" }, { id: "a" }] }), {
+      status: url.endsWith("/v1/models") ? 200 : 404,
+    });
+  const local = createLocal(network);
+  assert.deepEqual(await local.models({ url: "https://m.test/v1/" }), ["a", "b"]);
+  globalThis.fetch = async () => new Response("no");
+  assert.deepEqual(await local.models({ url: "https://m.test/v1" }), []);
 });

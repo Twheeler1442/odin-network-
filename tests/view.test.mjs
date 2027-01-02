@@ -69,3 +69,24 @@ test("spells out the steps that answer in JSON", () => {
   );
   assert.equal(step("Dispatch", "I cannot"), "I cannot");
 });
+
+test("deep nesting cannot crash the page", () => {
+  const html = markdown(">".repeat(12000) + "<b>");
+  assert.ok(html.length > 0);
+  assert.doesNotMatch(html, /<b>/);
+});
+
+test("escapes a status it does not know", () => {
+  const html = timeline({
+    events: [{ agent: "a", stage: "s", status: "<img src=x>", at: 1, seconds: 2 }],
+    calls: 0,
+    tokens: 0,
+  });
+  assert.doesNotMatch(html, /<img/);
+});
+
+test("shows the unit of a money column", () => {
+  const table = profileTable(profile('item,price\nA,"$1,200"\nB,$900\n'));
+  assert.match(table, /price \(\$\)/);
+  assert.match(table, /1,050/);
+});

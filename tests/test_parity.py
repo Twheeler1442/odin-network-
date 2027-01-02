@@ -1,4 +1,5 @@
-"""The browser edition must behave like the server. Runs both on the same cases."""
+"""The browser edition must behave like the server. Runs both on the same cases,
+including the ones that go wrong."""
 
 import asyncio
 import json
@@ -11,7 +12,10 @@ from unittest.mock import patch
 
 import httpx
 
+import app
 import engine
+from fastapi import HTTPException
+from settings import NETWORK, Settings
 
 SCRIPT = Path(__file__).with_name("parity.mjs")
 PROFILES = [
@@ -20,6 +24,18 @@ PROFILES = [
     'name,note\n"Lee, Ann","said ""hi"""\nBo,"two\nlines"\n',
     "x\n1\n\n2.5\n-3e2\n\n",
     "x\n1_000\n.5\n5.\n",
+    "name;price\nA;1,50\nB;€2.000,25\n",
+    "name;price\nA;1.5\nB;2.25\n",
+    "a\tb\n1\t2\n",
+    'a|"b,c,d"\n1|2\n',
+    'price,share,loss\n"$1,290.50",45%,(12)\n$5,5 %,-3\n',
+    "amount\n$5\n€5\n",
+    "orderId,zip,Order ID,code,idea\n1,80903,7,9,4\n2,80904,8,9,6\n",
+    "branch\n007\n12\n",
+    "x\n1e3\n-$5\n$-5\n--5\n",
+    "x\n1,2,3\n",
+    " a , b \n1,2\n",
+    "emoji\n" + "🙂" * 70 + "\n",
     "x\nnan\n1\n",
     "x\ninf\n",
     "x,y\n ,z\n",
@@ -52,7 +68,36 @@ REPLIES = [
 ]
 
 
-def mission(live=False, **options):
+# Requests the server turns down. Both editions must give the same reason.
+REQUESTS = [
+    {},
+    {"goal": ""},
+    {"goal": "   "},
+    {"goal": "x" * 6001},
+    {"goal": "🙂" * 6000},
+    {"mode": "Mob"},
+    {"width": 1},
+    {"width": 9},
+    {"seconds": 14},
+    {"solo": "Nobody"},
+    {"team": ["Nemesis"]},
+    {"team": ["Midas", "Midas"]},
+    {"team": ["Midas", "Argus", "Echo"], "width": 2},
+    {"team": list("abcdefghi")},
+    {"custom": {"Odin": "x"}},
+    {"custom": {"oDIN": "x"}},
+    {"custom": {"valueOf": "x"}},
+    {"custom": {"Ada Lee": "x"}},
+    {"custom": {"Ada": ""}},
+    {"custom": {"Ada": "x" * 601}},
+    {"custom": {c * 2: "x" for c in "abcdefghi"}},
+    {"custom": {"Ada": "x"}, "team": ["Ada"], "solo": "Ada"},
+    {"instructions": "x" * 2001},
+    {"notes": "x" * 5001},
+]
+
+
+def mission(live=False, trouble=None, **options):
     state = dict(
         goal="pilot",
         mode="Swarm",
@@ -61,6 +106,7 @@ def mission(live=False, **options):
         team=[],
         custom={},
         notes="",
+        instructions="",
         scenario="",
         history={},
         profile=None,
@@ -68,7 +114,7 @@ def mission(live=False, **options):
         calls=0,
         tokens=0,
     )
-    return dict(live=live, state={**state, **options})
+    return dict(live=live, trouble=trouble, state={**state, **options})
 
 
 MISSIONS = [
@@ -81,7 +127,18 @@ MISSIONS = [
     mission(live=True, mode="Council", notes="Café – 日本"),
     mission(live=True, mode="Adversarial", team=["Apollo", "Midas"]),
     mission(live=True, mode="Solo", solo="Ada", custom={"Ada": "Check accessibility"}),
+    mission(live=True, mode="Solo", solo="Omnis", instructions="Use {braces} and metric"),
+    mission(live=True, history={"goal": "before", "answer": "after"}),
+    # trouble: requests that contain `cue` go wrong this many times.
+    mission(live=True, trouble=dict(cue="budget", kind="drop", times=2)),
+    mission(live=True, trouble=dict(cue="budget", kind="drop", times=99)),
+    mission(live=True, trouble=dict(cue="budget", kind="503", times=1)),
+    mission(live=True, trouble=dict(cue="budget", kind="401", times=99)),
+    mission(live=True, trouble=dict(cue="Deliver the", kind="cut", times=1)),
+    mission(live=True, mode="Council", trouble=dict(cue="", kind="long", times=99)),
+    mission(live=True, trouble=dict(cue="Assign ", kind="401", times=9)),
 ]
+LONG = "🙂 long " * 1700
 
 
 def plain(value):
@@ -101,6 +158,8 @@ class TestParity(unittest.TestCase):
             objects=OBJECTS,
             replies=REPLIES,
             missions=MISSIONS,
+            requests=REQUESTS,
+            long=LONG,
         )
         out = subprocess.run(
             ["node", str(SCRIPT)],
@@ -122,21 +181,21 @@ class TestParity(unittest.TestCase):
                 self.close(a[k], b[k], f"{where}.{k}")
         elif isinstance(a, (list, tuple)):
             self.assertEqual(len(a), len(b), where)
-            for i, (x, y) in enumerate(zip(a, b)):
+            for i, (x, y) in enumerate(zip(a, b, strict=True)):
                 self.close(x, y, f"{where}[{i}]")
         else:
             self.assertEqual(a, b, where)
 
     def test_profiles(self):
-        for raw, got in zip(PROFILES, self.browser["profiles"]):
+        for raw, got in zip(PROFILES, self.browser["profiles"], strict=True):
             try:
                 want = engine.profile(raw)
-            except (ValueError, engine.csv.Error):
-                want = "rejected"
+            except ValueError as error:
+                want = str(error)
             self.close(want, got, repr(raw[:30]))
 
     def test_simulations(self):
-        for args, got in zip(SIMULATIONS, self.browser["simulations"]):
+        for args, got in zip(SIMULATIONS, self.browser["simulations"], strict=True):
             try:
                 data = engine.simulate(*args)
                 want = dict(data=data, text=engine.describe(data))
@@ -145,26 +204,49 @@ class TestParity(unittest.TestCase):
             self.close(want, got, str(args))
 
     def test_objects(self):
-        for text, got in zip(OBJECTS, self.browser["objects"]):
+        for text, got in zip(OBJECTS, self.browser["objects"], strict=True):
             self.assertEqual(engine.parse_object(text), got, text)
 
     def test_tools(self):
-        """A tool added to one engine has to be added to the other."""
-        want = [[a, t.name, list(t.inputs)] for a, t in engine.TOOLS.items()]
-        self.assertEqual(want, self.browser["tools"])
+        """A calculation added to one engine has to be added to the other."""
+        self.assertEqual(list(engine.CALCULATIONS), self.browser["tools"])
+        for agent, tool in NETWORK["tools"].items():
+            self.assertIn(agent, engine.ROLES)
+            self.assertIn(tool["name"], engine.CALCULATIONS)
+
+    def test_requests(self):
+        for body, got in zip(REQUESTS, self.browser["requests"], strict=True):
+            try:
+                app.check(json.dumps({"goal": "x", **body}))
+                want = "accepted"
+            except HTTPException as error:
+                want = error.detail
+            self.assertEqual(want, got, str(body)[:70])
 
     def test_missions(self):
-        prompts = []
+        prompts, trouble = [], {}
 
         async def post(client, url, headers, json):
             system, user = (m["content"] for m in json["messages"])
             prompts.append(system + "\n" + user)
             text = next((r for cue, r in REPLIES if cue in user), "verified result")
+            reason = "stop"
+            if trouble and trouble["times"] and trouble["cue"] in user:
+                trouble["times"] -= 1
+                match trouble["kind"]:
+                    case "drop":
+                        raise httpx.ReadError("dropped")
+                    case "cut":
+                        reason = "length"
+                    case "long":
+                        text = text if "{" in text else LONG
+                    case status:
+                        return httpx.Response(int(status))
             return httpx.Response(
                 200,
                 request=httpx.Request("POST", url),
                 json={
-                    "choices": [{"message": {"content": text}}],
+                    "choices": [{"message": {"content": text}, "finish_reason": reason}],
                     "usage": {"total_tokens": 17},
                 },
             )
@@ -173,26 +255,38 @@ class TestParity(unittest.TestCase):
             await pause(0)
 
         def steps(state):
+            # A browser cannot tell why it was turned away, so it says a little more.
+            hint = plain(". Check the address and that it accepts requests from a browser")
             keys = ("agent", "stage", "status", "text")
-            return sorted(plain("|".join(e[k] for k in keys)) for e in state["events"])
+            return sorted(
+                plain("|".join(e[k] for k in keys)).replace(hint, "")
+                + str(e.get("truncated", False))
+                for e in state["events"]
+            )
 
-        for case, got in zip(MISSIONS, self.browser["missions"]):
+        for case, got in zip(MISSIONS, self.browser["missions"], strict=True):
             state = json.loads(json.dumps(case["state"]))
             prompts.clear()
+            trouble.clear()
+            trouble.update(case["trouble"] or {})
             with (
-                self.subTest(**{k: state[k] for k in ("mode", "scenario", "team")}),
-                patch.object(engine, "DEMO", not case["live"]),
-                patch.object(engine, "DEFAULT", "m"),
-                patch.object(engine, "ROUTES", {}),
+                self.subTest(**{k: state[k] for k in ("mode", "team")}, **trouble),
+                self.assertLogs("odin"),
+                patch.object(engine, "SETTINGS", Settings(model="m" * case["live"])),
                 patch.object(engine, "SLOTS", asyncio.Semaphore(4)),
                 patch.object(engine.asyncio, "sleep", instant),
                 patch.object(httpx.AsyncClient, "post", post),
                 patch("httpx._client.get_environment_proxies", return_value={}),
             ):
-                asyncio.run(engine.Mission(state, lambda s: None).run())
+                engine.log.warning("So that a quiet mission passes assertLogs")
+                try:
+                    asyncio.run(engine.Mission(state, lambda s: None).run())
+                except engine.MissionError as error:
+                    state["error"] = str(error)
+                engine.salvage(state)
                 self.assertEqual(steps(state), steps(got["state"]))
-                for k in ("answer", "status", "calls", "tokens"):
-                    self.assertEqual(state[k], got["state"][k], k)
+                for k in ("answer", "status", "calls", "tokens", "computed", "error"):
+                    self.assertEqual(state.get(k), got["state"].get(k), k)
                 self.assertEqual(
                     sorted(map(plain, prompts)), sorted(map(plain, got["prompts"]))
                 )

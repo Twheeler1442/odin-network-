@@ -22,6 +22,16 @@
     />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="modulepreload" href="ui.js" />
+    <link rel="modulepreload" href="state.js" />
+    <link rel="modulepreload" href="view.js" />
+    <link rel="modulepreload" href="engine.js" />
+    <link rel="modulepreload" href="local.js" />
+    <link rel="modulepreload" href="map.js" />
+    <link rel="modulepreload" href="agents.js" />
+    <link rel="modulepreload" href="feed.js" />
+    <link rel="modulepreload" href="composer.js" />
+    <link rel="modulepreload" href="dialogs.js" />
     <script type="module" src="app.js"></script>
   </head>
   <body>
@@ -59,22 +69,24 @@
           <button id="fresh" data-icon="plus">New mission</button>
         </div>
         <div class="map" id="map">
-          <div id="graph"></div>
+          <div id="graph">
+            <svg aria-hidden="true"><g id="rings"></g><g id="lines"></g></svg>
+          </div>
           <div class="maptools">
             <button
-              id="minus"
+              data-zoom="-0.1"
               title="Zoom out"
               aria-label="Zoom out"
               data-icon="minus"
             ></button
             ><button
-              id="reset"
+              data-zoom="0"
               title="Reset view"
               aria-label="Reset view"
               data-icon="focus"
             ></button
             ><button
-              id="plus"
+              data-zoom="0.1"
               title="Zoom in"
               aria-label="Zoom in"
               data-icon="plus"
@@ -104,7 +116,7 @@
               hidden
               type="file"
               id="file"
-              accept=".csv,.txt,.md"
+              accept=".csv,.tsv,.txt,.md"
               aria-label="CSV or text file"
             />
             <select id="mode" aria-label="Execution mode">
@@ -124,14 +136,14 @@
       <aside aria-label="Mission feed">
         <div class="sidehead">
           <h2 data-icon="pulse">Mission feed</h2>
-          <span id="status" role="status">Standby</span>
+          <span id="status">Standby</span>
         </div>
-        <div class="tabs">
-          <button class="current" id="activity">Activity</button
+        <div class="tabs" role="group" aria-label="Mission views">
+          <button class="current" id="activity" aria-pressed="true">Activity</button
           ><button id="report">Output</button
           ><button id="stats">Telemetry</button>
         </div>
-        <div id="feed"></div>
+        <div id="feed" tabindex="0" role="region" aria-label="Mission details"></div>
         <div id="actions"></div>
       </aside>
     </main>
@@ -149,6 +161,7 @@
       <div id="panel"></div>
     </dialog>
     <div id="toast" role="alert" hidden></div>
+    <div id="announce" class="sr" role="status"></div>
     <noscript>Odin Network needs JavaScript.</noscript>
   </body>
 </html>
