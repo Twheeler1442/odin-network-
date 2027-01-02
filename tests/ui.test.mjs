@@ -86,10 +86,16 @@ journey("a cut report says so", async ({ page }) => {
 });
 
 journey("your agents survive older missions", async ({ page }) => {
+  const remove = async (name) => {
+    await page.click("#agents");
+    await page.click(`[data-agent=${name}]`);
+    await page.click("#retire");
+    await page.click("#retire");
+  };
   await connect(page);
   await buildAgent(page, "Scout", "VERSION ONE");
-  await page.click("#close");
-  await mission(page, "Scout it");
+  await page.click("#direct");
+  await mission(page, "Scout it", "Solo");
   await page.click("#agents");
   await page.click("[data-agent=Scout]");
   await page.click("#revise");
@@ -100,14 +106,18 @@ journey("your agents survive older missions", async ({ page }) => {
   await page.click("#close");
   await click(page, "Reuse goal");
   assert.deepEqual(await agents(page), { Scout: "VERSION TWO" });
-  await page.click("#agents");
-  await page.click("[data-agent=Scout]");
-  await page.click("#retire");
-  await page.click("#retire");
-  await click(page, "Reuse goal");
-  assert.deepEqual(await agents(page), {});
+  // A removed agent comes back only for a mission that used it.
+  await remove("Scout");
   await page.click("#agents");
   assert.match(await page.textContent("[data-agent=Scout]"), /From this mission/);
+  await page.click("#close");
+  await click(page, "Reuse goal");
+  assert.deepEqual(await agents(page), { Scout: "VERSION ONE" });
+  await page.click("#fresh");
+  await mission(page, "Odin picks");
+  await remove("Scout");
+  await click(page, "Reuse goal");
+  assert.deepEqual(await agents(page), {});
 });
 
 journey("nothing can save a ninth agent", async ({ page, log }) => {

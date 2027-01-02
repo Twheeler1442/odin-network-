@@ -171,16 +171,17 @@ function action(label, fn) {
 
 /** Put an earlier mission's goal and team back in the composer. */
 function reuse(run) {
-  const refused = [];
+  const refused = [],
+    used = new Set([...run.team, ...run.events.map((e) => e.agent)]);
   // Bring back only agents this mission used, and never replace a newer version.
-  for (const a of new Set([...run.team, run.solo]))
+  for (const a of used)
     if (run.custom?.[a] && !app.custom[a] && saveAgent(a, run.custom[a]))
       refused.push(a);
   const known = roster().filter((a) => !a.past).map((a) => a.name);
   $("goal").value = run.goal;
   $("mode").value = run.mode;
   app.team = run.team.filter((a) => known.includes(a));
-  app.solo = known.includes(run.solo) ? run.solo : "Odin";
+  if (run.mode === "Solo") app.solo = known.includes(run.solo) ? run.solo : "Odin";
   app.width = Math.max(app.width, app.team.length);
   context();
   drawMap();
