@@ -450,14 +450,19 @@ aside {
 #feed {
   flex: 1;
 }
-p,
-.muted {
+p {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.65;
-}
-p {
   margin: 6px 0 15px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .card,
 details {
@@ -1104,16 +1109,16 @@ dd {
   }
   .bar {
     gap: 5px;
+    flex-wrap: wrap;
   }
   .bar button,
-  .bar select,
-  #launch {
+  .bar select {
     font-size: 12px;
-    padding: 9px 7px;
+    padding: 9px;
   }
-  #team {
-    font-size: 0;
-    gap: 0;
+  #team svg,
+  .wide {
+    display: none;
   }
   #composer {
     padding: 11px;
@@ -1129,5 +1134,29 @@ dd {
   }
   .legend {
     font-size: 10px;
+  }
+}
+/* Fingers need room. */
+@media (max-width: 700px), (pointer: coarse) {
+  button:not(.link),
+  select,
+  input:not([type="checkbox"], [type="radio"]) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .account #settings,
+  .maptools button {
+    justify-content: center;
+  }
+  .node {
+    min-width: 48px;
+  }
+  .foot .link,
+  #feed .link {
+    padding: 12px 4px;
+    margin: -12px -4px;
+  }
+  .step summary {
+    min-height: 44px;
   }
 }

@@ -7,7 +7,7 @@ An agent is **a name and a set of instructions**. Odin reads those instructions 
 | Try an idea | [The app](#1-build-one-in-the-app) | No |
 | Keep an agent for everyone who uses your copy | [`web/network.json`](#3-make-it-permanent) | One entry |
 | Give it a different model | [`ODIN_ROUTES`](#4-give-it-its-own-model) | One setting |
-| Let it run a real calculation | [A tool](#5-give-it-a-tool) | About 15 lines |
+| Let it run a real calculation | [A tool](#5-give-it-a-tool) | About 20 lines |
 | Start missions from a script | [The API](#6-launch-from-a-script) | One request |
 
 ## 1. Build one in the app
@@ -24,7 +24,7 @@ An agent is **a name and a set of instructions**. Odin reads those instructions 
 
 If you leave the team on **Auto team**, Odin can also pick your agent by himself when it suits the goal.
 
-You can keep up to eight of your own agents. They are saved in that browser. **Edit**, **Copy as JSON** and **Remove** are on each agent's card. The scripted demo has no lines for them, so [connect a model](../README.md#use-a-real-model) to hear from yours.
+You can keep up to eight of your own agents. They are saved in that browser, and **Settings > Back up** puts them in a file. **Edit**, **Copy as JSON** and **Remove** are on each agent's card. The scripted demo has no lines for them, so [connect a model](../README.md#use-a-real-model) to hear from yours.
 
 ## 2. Write instructions that work
 
@@ -70,9 +70,23 @@ Use a stronger model for Odin and Nemesis if you can only upgrade two. They touc
 
 ## 5. Give it a tool
 
-Models are unreliable at arithmetic. A tool lets an agent **suggest the inputs while your code does the math**. Omnis uses this for its simulation.
+Models are unreliable at arithmetic. A tool lets an agent **suggest the inputs while your code does the math**. Omnis uses this for its simulation. The result goes to Nemesis and Odin word for word, so the report quotes your number and not a guess.
 
-This one tells Hermes when to reorder. Add it to [`engine.py`](../engine.py), right after the `TOOLS` list.
+This one tells Hermes when to reorder.
+
+**First, describe it.** Add an entry under `tools` in [`web/network.json`](../web/network.json), with the agent's name as the key.
+
+```json
+{
+  "Hermes": {
+    "name": "Reorder point",
+    "inputs": ["daily", "lead_days", "safety_days"],
+    "request": "If the goal gives daily use, delivery days and spare days, return only JSON {\"daily\":number,\"lead_days\":number,\"safety_days\":number}. Otherwise return null. Never invent inputs."
+  }
+}
+```
+
+**Then write the math.** Add it to [`engine.py`](../engine.py), right after `CALCULATIONS`.
 
 ```python
 def reorder_point(daily, lead_days, safety_days):
@@ -81,38 +95,16 @@ def reorder_point(daily, lead_days, safety_days):
     return dict(reorder_at=daily * (lead_days + safety_days))
 
 
-TOOLS["Hermes"] = Tool(
-    name="Reorder point",
-    request="If the goal gives daily use, delivery days and spare days, return only JSON "
-    '{"daily":number,"lead_days":number,"safety_days":number}. Otherwise return null. '
-    "Never invent inputs.",
-    inputs=("daily", "lead_days", "safety_days"),
-    run=reorder_point,
-    describe=lambda r: f"Reorder when stock falls to {number(r['reorder_at'])}.",
+CALCULATIONS["Reorder point"] = (
+    reorder_point,
+    lambda r: f"Reorder when stock falls to {number(r['reorder_at'])}.",
 )
 ```
 
-What happens in a mission:
-
-1. Hermes is asked for the inputs. `null` means the tool is skipped.
-2. Your function checks them and calculates. Raise `ValueError` for anything that makes no sense.
-3. The result shows in the feed as its own step, and Hermes writes his report with it in hand.
-
-**Keep tools safe.** The inputs come from a model, so check them. Tools should only calculate. Do not let one run commands, open files or send anything.
-
-<details>
-<summary>The same tool for the browser version</summary>
-
-Add this to [`web/engine.js`](../web/engine.js), right after its `TOOLS` list. The tests fail until both versions match, so neither gets forgotten.
+**Do the same for the browser version.** Add this to [`web/engine.js`](../web/engine.js), right after its `CALCULATIONS`. The tests fail until both match, so neither gets forgotten.
 
 ```js
-TOOLS.Hermes = {
-  name: "Reorder point",
-  request:
-    "If the goal gives daily use, delivery days and spare days, return only JSON " +
-    '{"daily":number,"lead_days":number,"safety_days":number}. Otherwise return null. ' +
-    "Never invent inputs.",
-  inputs: ["daily", "lead_days", "safety_days"],
+CALCULATIONS["Reorder point"] = {
   run(daily, lead_days, safety_days) {
     if (!(Math.min(daily, lead_days, safety_days) >= 0))
       throw new RangeError("Inputs cannot be negative.");
@@ -122,7 +114,15 @@ TOOLS.Hermes = {
 };
 ```
 
-</details>
+What happens in a mission:
+
+1. Hermes is asked for the inputs. `null` means the tool is skipped.
+2. Your function checks them and calculates. Raise `ValueError` for anything that makes no sense.
+3. The result shows in the feed as its own step. Hermes, Nemesis and Odin all get it.
+
+This works on a team and with **Launch alone**, so test a tool agent alone first.
+
+**Keep tools safe.** The inputs come from a model, so check them. Tools should only calculate. Do not let one run commands, open files or send anything.
 
 ## 6. Launch from a script
 
@@ -152,11 +152,14 @@ curl http://127.0.0.1:8000/api/runs/ID -H "Authorization: Bearer $ODIN_TOKEN"
 | `mode` | `Solo`, `Swarm`, `Council` or `Adversarial` |
 | `solo` | Which agent answers in Solo mode |
 | `team` | Who works on it. Leave out to let Odin choose. |
-| `custom` | Agents for this mission, as name and instructions |
+| `custom` | Agents for this mission, as name and instructions, up to 8 |
 | `width` | Most specialists, 2 to 8 |
-| `notes`, `csv` | Extra context, as text |
+| `instructions` | Rules every agent follows, up to 2,000 characters |
+| `notes`, `csv` | Extra context, as text. Agents treat it as data, never as orders. |
 | `parent` | The `id` of an earlier mission to follow up on |
 | `seconds` | Time limit, 15 to 900 |
+
+To run a mission again with the same inputs, send an empty JSON object to `/api/runs/ID/retry`. A refused request says which field to fix.
 
 Leave out the `Authorization` line if you started Odin with `start.py` and no token.
 

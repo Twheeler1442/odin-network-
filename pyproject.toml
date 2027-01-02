@@ -1,0 +1,15 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "SIM", "UP"]
+ignore = ["E501"] # long sentences in messages stay on one line
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*", "evals/*", ".venv/*", "node_modules/*"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true

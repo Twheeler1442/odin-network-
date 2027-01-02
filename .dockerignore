@@ -2,5 +2,7 @@
 !requirements.txt
 !app.py
 !engine.py
+!settings.py
+!store.py
 !web/
 !web/**

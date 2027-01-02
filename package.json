@@ -1,0 +1,14 @@
+{
+  "name": "odin-network-tests",
+  "private": true,
+  "type": "module",
+  "description": "Test tools only. Odin itself has no JavaScript packages and no build step.",
+  "scripts": {
+    "test": "node --test tests/view.test.mjs tests/local.test.mjs",
+    "test:ui": "node --test --test-concurrency=1 tests/ui.test.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.66.1"
+  }
+}

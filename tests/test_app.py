@@ -1,10 +1,16 @@
+"""The server and the Python engine, against a fake provider and a throwaway store."""
+
 import asyncio
+import json
+import logging
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +19,11 @@ from fastapi.testclient import TestClient
 
 import app
 import engine
+from settings import NETWORK, Settings
+from store import Store
+
+TOKEN = "test-token-that-is-long-enough"
+PROBLEMS = NETWORK["problems"]
 
 
 class TestOdin(unittest.TestCase):
@@ -22,15 +33,17 @@ class TestOdin(unittest.TestCase):
         )
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.enterContext(patch.object(app, "ROOT", Path(folder.name)))
-        self.enterContext(patch.object(app, "TOKEN", "test"))
-        self.enterContext(patch.object(engine, "DEMO", False))
-        self.enterContext(patch.object(engine, "DEFAULT", "local-test"))
-        self.enterContext(patch.object(engine, "ROUTES", {}))
+        self.settings = Settings(
+            model="local-test", people={TOKEN: ""}, data=Path(folder.name)
+        )
+        self.configure()
         self.enterContext(patch.object(engine, "BACKOFF", 0))
         self.enterContext(patch.object(engine, "COMPLETION_TOKENS", set()))
+        self.enterContext(patch.dict(app.failures, clear=True))
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
         self.client = self.enterContext(TestClient(app.app))
-        self.client.headers.update({"Authorization": "Bearer test"})
+        self.client.headers.update({"Authorization": "Bearer " + TOKEN})
         self.calls = []
         self.overlap = False
         self.active = 0
@@ -64,6 +77,14 @@ class TestOdin(unittest.TestCase):
 
         self.enterContext(patch.object(httpx.AsyncClient, "post", post))
 
+    def configure(self, **changes):
+        settings = replace(self.settings, **changes)
+        for module in (engine, app):
+            self.enterContext(patch.object(module, "SETTINGS", settings))
+
+    def demo(self):
+        self.configure(model="")
+
     def start(self, **options):
         res = self.client.post("/api/runs", json={"goal": "pilot", **options})
         self.assertEqual(res.status_code, 200, res.text)
@@ -78,7 +99,7 @@ class TestOdin(unittest.TestCase):
         self.fail("timeout")
 
     def test_access(self):
-        self.client.headers.clear()
+        del self.client.headers["Authorization"]
         self.assertEqual(self.client.get("/api/runs").status_code, 401)
         self.assertEqual(self.client.get("/health").status_code, 200)
         self.assertIn("Agent network", self.client.get("/").text)
@@ -114,23 +135,37 @@ class TestOdin(unittest.TestCase):
         self.assertIn("Ada", self.calls[-1]["messages"][0]["content"])
 
     def test_stop(self):
-        with patch.object(engine, "DEMO", True):
-            path = self.start()
-            self.assertEqual(
-                self.client.post(path + "/stop", json={}).json()["status"], "cancelled"
-            )
+        self.demo()
+        path = self.start()
+        self.assertEqual(
+            self.client.post(path + "/stop", json={}).json()["status"], "cancelled"
+        )
 
     def test_validation(self):
-        for body in (
-            {"csv": "a,a\n1,2"},
-            {"custom": {"Odin": "override"}},
-            {"width": 90},
-            {"solo": "Missing"},
+        for body, problem in (
+            ({"goal": ""}, "goal"),
+            ({"goal": "  "}, "goal"),
+            ({"mode": "Mob"}, "mode"),
+            ({"width": 90}, "width"),
+            ({"seconds": 1}, "seconds"),
+            ({"solo": "Missing"}, "solo"),
+            ({"team": ["Nemesis"]}, "team"),
+            ({"team": ["Midas", "Midas"]}, "team"),
+            ({"team": ["Midas", "Argus", "Echo"], "width": 2}, "team_size"),
+            ({"custom": {"Odin": "override"}}, "custom_name"),
+            ({"custom": {"odin": "override"}}, "custom_name"),
+            ({"custom": {"A1": "x"}}, "custom_name"),
+            ({"custom": {"Ada": " "}}, "custom_role"),
+            ({"custom": {c * 2: "x" for c in "abcdefghi"}}, "custom"),
+            ({"instructions": "x" * 2001}, "instructions"),
+            ({"notes": "x" * 5001}, "notes"),
         ):
-            self.assertEqual(
-                self.client.post("/api/runs", json={"goal": "x", **body}).status_code,
-                422,
-            )
+            reply = self.client.post("/api/runs", json={"goal": "x", **body})
+            with self.subTest(body=str(body)[:60]):
+                self.assertEqual(reply.status_code, 422)
+                self.assertEqual(reply.json()["detail"], PROBLEMS[problem])
+        reply = self.client.post("/api/runs", json={"goal": "x", "csv": "a,a\n1,2"})
+        self.assertIn("named columns", reply.json()["detail"])
 
     def test_tools(self):
         result = engine.simulate(1, 2, 3, 2)
@@ -141,16 +176,15 @@ class TestOdin(unittest.TestCase):
         self.assertRaises(ValueError, engine.profile, "x,y\n3")
 
     def test_cap(self):
-        with patch.object(engine, "LIMIT", 1):
-            s = self.finished(self.start())
-            self.assertEqual(s["status"], "failed")
-            self.assertEqual(s["calls"], 1)
+        self.configure(call_limit=4)
+        s = self.finished(self.start())
+        self.assertLessEqual(s["calls"], 4)
 
     def test_demo(self):
-        with patch.object(engine, "DEMO", True):
-            s = self.finished(self.start(mode="Solo"))
-            self.assertEqual(s["calls"], 0)
-            self.assertEqual(s["status"], "complete")
+        self.demo()
+        s = self.finished(self.start(mode="Solo"))
+        self.assertEqual(s["calls"], 0)
+        self.assertEqual(s["status"], "complete")
 
     def test_manual_team_receives_assignments(self):
         s = self.finished(self.start(team=["Apollo", "Midas"]))
@@ -169,7 +203,10 @@ class TestOdin(unittest.TestCase):
         self.assertIn("Check accessibility", self.calls[0]["messages"][1]["content"])
 
     def test_rate_limit_is_retried(self):
-        refusals = [httpx.Response(429, headers={"retry-after": "0"}), httpx.Response(503)]
+        refusals = [
+            httpx.Response(429, headers={"retry-after": "0"}),
+            httpx.Response(503),
+        ]
         self.reply = lambda body: refusals.pop() if refusals else None
         s = self.finished(self.start(mode="Solo"))
         self.assertEqual(s["status"], "complete")
@@ -220,20 +257,19 @@ class TestOdin(unittest.TestCase):
         self.assertIn("ODIN_MAX_TOKENS", s["error"])
 
     def test_steps_are_recorded_once_and_closed(self):
-        with patch.object(engine, "DEMO", True):
-            path = self.start()
-            time.sleep(0.05)
-            s = self.client.post(path + "/stop", json={}).json()
+        self.demo()
+        path = self.start()
+        time.sleep(0.05)
+        s = self.client.post(path + "/stop", json={}).json()
         self.assertEqual([e["status"] for e in s["events"]], ["cancelled"])
+        self.configure()
         s = self.finished(self.start())
         steps = [(e["agent"], e["stage"]) for e in s["events"]]
         self.assertEqual(len(steps), len(set(steps)))
 
     def test_preview_scenarios(self):
-        with patch.object(engine, "DEMO", True):
-            s = self.finished(
-                self.start(mode="Solo", solo="Apollo", scenario="product")
-            )
+        self.demo()
+        s = self.finished(self.start(mode="Solo", solo="Apollo", scenario="product"))
         self.assertIn("offline-first", s["goal"])
         self.assertIn("stock_moves", s["answer"])
         self.assertTrue(s["demo"])
@@ -271,16 +307,321 @@ class TestOdin(unittest.TestCase):
         self.assertEqual(result["rows"], 2)
         self.assertAlmostEqual(result["columns"]["a"]["stdev"], 2**0.5)
 
-    def test_blank_environment_values(self):
-        code = "import engine; print(engine.LIMIT, engine.DEMO, engine.route('Odin')[0])"
-        blank = dict.fromkeys(
-            ("ODIN_ROUTES", "ODIN_URL", "ODIN_MODEL", "ODIN_CALL_LIMIT"), ""
+    # ------------------------------------------------------------- audit issues
+
+    def prompts(self, stage_cue):
+        return [
+            c["messages"][1]["content"]
+            for c in self.calls
+            if stage_cue in c["messages"][1]["content"]
+        ]
+
+    def test_computed_figures_reach_the_reviewer_and_the_writer(self):
+        self.finished(self.start(mode="Adversarial"))
+        for cue in ("Check these reports", "Revise using", "Deliver the requested"):
+            self.assertIn("10,000 triangular trials", self.prompts(cue)[0], cue)
+
+    def test_the_report_keeps_its_calls(self):
+        """A burst of errors may use up the cap, but never the final report."""
+        everyone = {
+            a: "work" for a in engine.ROLES if a not in ("Odin", "Nemesis", "Echo")
+        }
+        busy = iter(range(1000))
+
+        def reply(body):
+            prompt = body["messages"][-1]["content"]
+            if "Deliver the requested" not in prompt and next(busy) % 2:
+                return httpx.Response(503)
+            if "Assign " in prompt:
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"message": {"content": json.dumps(everyone)}}]},
+                )
+
+        self.reply = reply
+        s = self.finished(self.start(mode="Council", width=8))
+        self.assertEqual(s["status"], "partial")
+        self.assertLessEqual(s["calls"], 24)
+        self.assertEqual(s["answer"], "verified result")
+
+    def test_finished_reports_survive_a_failed_delivery(self):
+        self.reply = lambda body: (
+            httpx.Response(401)
+            if "Deliver the requested" in body["messages"][-1]["content"]
+            else None
+        )
+        s = self.finished(self.start())
+        self.assertEqual(s["status"], "failed")
+        self.assertIn("## Midas", s["answer"])
+        self.assertIn("rejected the API key", s["error"])
+
+    def test_finished_reports_survive_a_restart(self):
+        state = dict(
+            id="a" * 32,
+            goal="g",
+            mode="Swarm",
+            created=1.0,
+            status="running",
+            events=[
+                dict(agent="Midas", stage="Analysis", status="complete", text="Costs"),
+                dict(agent="Argus", stage="Analysis", status="running", text=""),
+            ],
+        )
+        store = Store(self.settings.data)
+        store.save([(state["id"], 1.0, "running", json.dumps(state))])
+        with TestClient(app.app, headers=dict(self.client.headers)) as client:
+            s = client.get("/api/runs/" + state["id"]).json()
+        self.assertEqual(s["status"], "interrupted")
+        self.assertEqual(s["events"][1]["status"], "interrupted")
+        self.assertIn("Costs", s["answer"])
+
+    def test_a_cut_report_is_partial(self):
+        self.reply = lambda body: httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "half"}, "finish_reason": "length"}]
+            },
+        )
+        s = self.finished(self.start(mode="Solo"))
+        self.assertTrue(s["truncated"])
+        self.assertEqual(s["status"], "partial")
+
+    def test_dropped_connections_are_retried(self):
+        drops = [httpx.ReadError("reset"), httpx.WriteError("reset")]
+
+        def reply(body):
+            if drops:
+                raise drops.pop()
+
+        self.reply = reply
+        s = self.finished(self.start(mode="Solo"))
+        self.assertEqual(s["status"], "complete")
+        self.assertEqual(s["calls"], 3)
+
+    def test_standing_instructions_are_instructions(self):
+        self.finished(
+            self.start(mode="Solo", instructions="Answer in French", notes="A file")
+        )
+        system, user = (m["content"] for m in self.calls[0]["messages"])
+        self.assertIn("Answer in French", system)
+        self.assertNotIn("Answer in French", user)
+        self.assertIn("A file", user)
+        self.assertNotIn("A file", system)
+
+    def test_solo_runs_the_tool(self):
+        s = self.finished(self.start(mode="Solo", solo="Omnis"))
+        self.assertIn("Simulation", [e["stage"] for e in s["events"]])
+        self.assertIn("computed by code", self.calls[-1]["messages"][1]["content"])
+
+    def test_a_missing_report_is_named(self):
+        self.reply = lambda body: (
+            httpx.Response(401) if "budget" in body["messages"][-1]["content"] else None
+        )
+        s = self.finished(self.start())
+        self.assertEqual(s["status"], "partial")
+        self.assertIn("No report arrived from: Midas", self.prompts("Deliver the")[0])
+
+    def test_long_reports_say_they_were_cut(self):
+        self.reply = lambda body: (
+            httpx.Response(
+                200, json={"choices": [{"message": {"content": "x" * 6000}}]}
+            )
+            if "budget" in body["messages"][-1]["content"]
+            else None
+        )
+        self.finished(self.start())
+        self.assertIn("[cut for length]", self.prompts("Check these reports")[0])
+
+    def test_echo_needs_history(self):
+        first = self.finished(self.start())
+        self.assertNotIn("Echo", self.prompts("Assign ")[0])
+        self.calls.clear()
+        self.finished(self.start(parent=first["id"]))
+        self.assertIn("Echo", self.prompts("Assign ")[0])
+
+    def test_a_chosen_team_revises_its_own_plan(self):
+        s = self.finished(self.start(mode="Adversarial", team=["Apollo", "Midas"]))
+        authors = {e["agent"] for e in s["events"]}
+        self.assertEqual(authors, {"Odin", "Nemesis", "Apollo", "Midas"})
+
+    def test_retry_keeps_the_csv_summary(self):
+        first = self.finished(self.start(csv="a\n1\n3\n", notes="n", instructions="i"))
+        again = self.client.post(f"/api/runs/{first['id']}/retry", json={}).json()
+        self.assertNotEqual(again["id"], first["id"])
+        for k in ("goal", "profile", "notes", "instructions", "team", "mode"):
+            self.assertEqual(again[k], first[k], k)
+        self.finished("/api/runs/" + again["id"])
+
+    def test_a_locked_store_loses_nothing(self):
+        """Missions finish, slots are released and states are saved afterwards."""
+        path = self.settings.data / "missions.db"
+        self.finished(self.start(mode="Solo"))
+        real = Store.connect
+        with patch.object(Store, "connect", lambda s, patience=5: real(s, 0.01)):
+            lock = sqlite3.connect(path, isolation_level=None)
+            lock.execute("BEGIN IMMEDIATE")
+            runs = [self.start(mode="Solo") for _ in range(3)]
+            for run in runs:
+                self.assertEqual(self.finished(run)["status"], "complete")
+            self.assertEqual(app.app.state.missions.jobs, {})
+            app.app.state.missions.health = (0, None)
+            self.assertEqual(self.client.get("/health").status_code, 503)
+            lock.execute("ROLLBACK")
+            lock.close()
+        for _ in range(200):
+            if not app.app.state.missions.waiting:
+                break
+            time.sleep(0.02)
+        self.assertEqual(len(Store(self.settings.data).page()), 4)
+        app.app.state.missions.health = (0, None)
+        self.assertEqual(self.client.get("/health").status_code, 200)
+        reply = self.client.delete(
+            runs[0], headers={"content-type": "application/json"}
+        )
+        self.assertEqual(reply.status_code, 200)
+
+    def test_delete_needs_a_mission(self):
+        reply = self.client.delete(
+            "/api/runs/nope", headers={"content-type": "application/json"}
+        )
+        self.assertEqual(reply.status_code, 404)
+
+    def test_unchanged_missions_are_not_sent_again(self):
+        run = self.start(mode="Solo")
+        self.finished(run)
+        first = self.client.get(run)
+        again = self.client.get(run, headers={"If-None-Match": first.headers["etag"]})
+        self.assertEqual((again.status_code, again.content), (304, b""))
+
+    def test_history_pages_and_searches(self):
+        store = Store(self.settings.data)
+        rows = []
+        for i in range(130):
+            s = dict(id=f"{i:032}", created=float(i), status="complete", mode="Solo")
+            s["goal"] = "100% sure" if i == 3 else f"goal {i}"
+            rows.append((s["id"], s["created"], s["status"], json.dumps(s)))
+        store.save(rows)
+        first = self.client.get("/api/runs").json()
+        self.assertEqual(len(first), 100)
+        rest = self.client.get(f"/api/runs?before={first[-1]['created']}").json()
+        self.assertEqual(len(rest), 30)
+        found = self.client.get("/api/runs", params={"q": "100%"}).json()
+        self.assertEqual([r["created"] for r in found], [3.0])
+
+    def test_every_reply_has_security_headers(self):
+        for path, status in (("/", 200), ("/api/runs", 401), ("/nope", 404)):
+            reply = self.client.get(path, headers={"Authorization": ""})
+            with self.subTest(path=path):
+                self.assertEqual(reply.status_code, status)
+                for name in app.HEADERS:
+                    self.assertIn(name, reply.headers)
+        self.assertEqual(self.client.post("/api/runs").status_code, 415)
+
+    def test_pages_are_compressed_and_revalidated(self):
+        reply = self.client.get("/app.js", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(reply.headers["content-encoding"], "gzip")
+        self.assertEqual(reply.headers["cache-control"], "no-cache")
+        again = self.client.get(
+            "/app.js", headers={"If-None-Match": reply.headers["etag"]}
+        )
+        self.assertEqual(again.status_code, 304)
+
+    def test_guessing_tokens_is_slowed(self):
+        wrong = {"Authorization": "Bearer wrong"}
+        replies = [self.client.get("/api/config", headers=wrong) for _ in range(12)]
+        self.assertEqual(replies[0].status_code, 401)
+        self.assertEqual(replies[-1].status_code, 429)
+        self.assertEqual(self.client.get("/api/config").status_code, 200)
+
+    def test_people_have_their_own_tokens(self):
+        ana = "a-token-that-belongs-to-ana-only"
+        self.configure(people={TOKEN: "", ana: "Ana"})
+        self.client.headers["Authorization"] = "Bearer " + ana
+        self.assertEqual(self.client.get("/api/config").json()["person"], "Ana")
+        s = self.finished(self.start(mode="Solo"))
+        self.assertEqual(s["by"], "Ana")
+        self.assertEqual(self.client.get("/api/runs").json()[0]["by"], "Ana")
+
+    def test_mission_limit_is_a_setting(self):
+        self.demo()
+        self.configure(model="", missions=1)
+        run = self.start()
+        reply = self.client.post("/api/runs", json={"goal": "x"})
+        self.assertEqual(reply.status_code, 429)
+        self.client.post(run + "/stop", json={})
+
+
+class TestHostHeader(unittest.TestCase):
+    """CVE-2026-48710: a Host header must never decide what needs a token."""
+
+    def test_raw_requests(self):
+        for path in ("/api/runs", "/api/config"):
+            for host in (
+                b"x/?",
+                b"x/",
+                b"x?",
+                b"x#",
+                b"localhost/?",
+                b"a#@localhost",
+                b"",
+            ):
+                with self.subTest(path=path, host=host):
+                    self.assertEqual(asyncio.run(self.status(path, host)), 401)
+
+    async def status(self, path, host):
+        scope = dict(
+            type="http",
+            http_version="1.1",
+            method="GET",
+            scheme="http",
+            path=path,
+            raw_path=path.encode(),
+            query_string=b"",
+            root_path="",
+            headers=[(b"host", host)],
+            client=("127.0.0.1", 1),
+            server=("127.0.0.1", 80),
+            app=app.app,
+        )
+        sent = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        with patch.object(app, "SETTINGS", Settings(people={TOKEN: ""})):
+            await app.app(scope, receive, send)
+        return sent[0]["status"]
+
+
+class TestStartup(unittest.TestCase):
+    def test_a_tool_without_code_stops_the_start(self):
+        code = (
+            "import settings; settings.NETWORK['tools']['Midas'] = {'name': 'Ledger'}; "
+            "import engine"
         )
         out = subprocess.run(
             [sys.executable, "-c", code],
-            cwd=Path(engine.__file__).parent,
-            env={**os.environ, **blank},
+            cwd=Path(app.__file__).parent,
             capture_output=True,
             text=True,
         )
-        self.assertEqual(out.stdout.split(), ["24", "True", "https://api.openai.com/v1"])
+        self.assertIn("tools without code in engine.py: Ledger", out.stderr)
+
+    def test_a_server_needs_a_token_or_local_mode(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("ODIN_")}
+        code = (
+            "import app; from fastapi.testclient import TestClient; "
+            "TestClient(app.app).__enter__()"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=Path(app.__file__).parent,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("Set ODIN_TOKEN", out.stderr)

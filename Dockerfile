@@ -3,7 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000 ODIN_DATA=/data
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home --uid 10001 odin && mkdir -p /data && chown odin:odin /data
-COPY app.py engine.py ./
+COPY app.py engine.py settings.py store.py ./
 COPY web/ web/
 USER odin
 EXPOSE 8000

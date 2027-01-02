@@ -47,7 +47,7 @@ const DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 const ordered = (line) => /^\s*\d/.test(line);
 
-function list(lines) {
+function list(lines, depth) {
   const indent = lines[0].match(ITEM)[1].length,
     items = [];
   for (const line of lines) {
@@ -61,7 +61,7 @@ function list(lines) {
         shift = Math.min(...filled.map((l) => l.search(/\S/)));
       return (
         `<li>${inline(text)}` +
-        (filled.length ? markdown(rest.map((l) => l.slice(shift)).join("\n")) : "") +
+        (filled.length ? markdown(rest.map((l) => l.slice(shift)).join("\n"), depth + 1) : "") +
         "</li>"
       );
     })
@@ -72,7 +72,9 @@ function list(lines) {
     : `<ul>${html}</ul>`;
 }
 
-export function markdown(text) {
+export function markdown(text, depth = 0) {
+  // Past this, nesting is a mistake or an attack. Show the rest as plain text.
+  if (depth > 8) return `<p>${esc(text)}</p>`;
   const lines = String(text)
     .split(/\r\n?|\n/)
     .map((l) => l.trimEnd());
@@ -115,7 +117,7 @@ export function markdown(text) {
       const quote = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++)
         quote.push(lines[i].replace(/^\s*>\s?/, ""));
-      html += `<blockquote>${markdown(quote.join("\n"))}</blockquote>`;
+      html += `<blockquote>${markdown(quote.join("\n"), depth + 1)}</blockquote>`;
     } else if (ITEM.test(line)) {
       const block = [],
         edge = line.search(/\S/);
@@ -126,7 +128,7 @@ export function markdown(text) {
         if (!belongs(lines[i] || lines[i + 1] || "")) break;
         block.push(lines[i]);
       }
-      html += list(block);
+      html += list(block, depth);
     } else {
       const words = [];
       do words.push(inline(lines[i++].trim()));
@@ -244,7 +246,7 @@ export function timeline(run, now = Date.now() / 1000) {
     .map((e) => {
       const left = ((e.at - begin) / span) * 100,
         width = (length(e) / span) * 100,
-        note = e.status === "complete" ? secs(length(e)) : word(e.status);
+        note = e.status === "complete" ? secs(length(e)) : esc(word(e.status));
       return (
         `<li data-tip="${esc(e.agent)}, ${esc(e.stage)}: started at ${secs(e.at - begin)}, took ${secs(length(e))}` +
         `${e.tokens ? `, ${number(e.tokens)} tokens` : ""}"><span>${esc(e.agent)}<small>${esc(e.stage)}</small></span>` +
@@ -281,7 +283,7 @@ export function profileTable({ rows, columns }) {
                 : `${number(c.distinct)} values: ` +
                   (c.top || []).map(([v, n]) => `${esc(v)} (${number(n)})`).join(", ")
             }</td>`;
-      return `<tr><th scope="row">${esc(name)}</th><td class="num">${gap}</td>${rest}</tr>`;
+      return `<tr><th scope="row">${esc(name)}${c.unit ? ` (${esc(c.unit)})` : ""}</th><td class="num">${gap}</td>${rest}</tr>`;
     })
     .join("");
   return (
