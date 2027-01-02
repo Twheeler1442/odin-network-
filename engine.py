@@ -646,3 +646,10 @@ class Mission:
             or any(e["status"] == "failed" for e in self.s["events"])
             else "complete"
         )
+
+
+unwritten = {t["name"] for t in NETWORK["tools"].values()} - set(CALCULATIONS)
+if unwritten:
+    raise RuntimeError(
+        f"web/network.json lists tools without code in engine.py: {', '.join(unwritten)}"
+    )

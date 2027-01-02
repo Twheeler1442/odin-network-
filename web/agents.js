@@ -37,6 +37,8 @@ export function roster() {
  * Returns why it was refused, or nothing.
  */
 export function saveAgent(name, role, replace = false) {
+  if (!role.trim() || [...role].length > 600)
+    return "Write instructions of up to 600 characters.";
   const taken = [...app.config.agents.map((a) => a.name), ...Object.keys(app.custom)];
   if (!replace) {
     if (
@@ -163,7 +165,6 @@ export function build(name = "") {
     e.preventDefault();
     const title = $("name").value,
       role = $("role").value.trim();
-    if (!role) return notify("Write some instructions first.");
     const problem = saveAgent(title, role, !!name);
     if (problem) return notify(problem);
     drawMap();

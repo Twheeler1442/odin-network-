@@ -235,6 +235,8 @@ def wrong_token(req):
             429,
             {"Retry-After": str(WINDOW)},
         )
+    if len(failures) > 10_000:  # a flood of addresses must not fill the memory
+        failures.clear()
     recent.append(now)
     log.warning("Wrong access token from %s", address)
     return JSONResponse({"detail": "That token was not accepted"}, 401)

@@ -230,7 +230,10 @@ journey("backs up, erases and restores", async ({ page }) => {
     page.waitForEvent("download"),
     page.click("#save"),
   ]);
-  const backup = await readFile(await download.path());
+  const saved = JSON.parse(await readFile(await download.path(), "utf8"));
+  // A hand-edited file must not bring in an agent that no mission would accept.
+  saved.agents.Novel = "x".repeat(601);
+  const backup = Buffer.from(JSON.stringify(saved));
   await page.click("#erase");
   await Promise.all([page.waitForNavigation(), page.click("#erase")]);
   await page.waitForSelector(".node");

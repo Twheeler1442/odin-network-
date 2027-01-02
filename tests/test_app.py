@@ -597,6 +597,19 @@ class TestHostHeader(unittest.TestCase):
 
 
 class TestStartup(unittest.TestCase):
+    def test_a_tool_without_code_stops_the_start(self):
+        code = (
+            "import settings; settings.NETWORK['tools']['Midas'] = {'name': 'Ledger'}; "
+            "import engine"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=Path(app.__file__).parent,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("tools without code in engine.py: Ledger", out.stderr)
+
     def test_a_server_needs_a_token_or_local_mode(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("ODIN_")}
         code = (
